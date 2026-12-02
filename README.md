@@ -3,7 +3,7 @@
 **A multi-system decomp front end for the Nintendo Wii.** 60fps, no framedrops, no emulation. 
 The goal of this project is to bring an accurate arcade experience at home since Wii's are cheap and plentiful.
 Games are statically recompiled using available decomps and recmops to native
-PowerPC code, and Astro Arcade is the frontend that helps you list, configure and launch your recompiled games.
+PowerPC code. The Astro Arcade frontend helps you list, configure and launch your recompiled games.
 As of today it runs Capcom CP System I and II games; more arcade ports are planned. 
 
 This is a personal project, built on [tmcleroy/cps2recomp](https://github.com/tmcleroy/cps2recomp) (GPL-3.0). The
@@ -25,6 +25,7 @@ It also grew out of my own Marvel vs. Capcom 2 Wii port, [astro-plane/MVC2-Naomi
 - Compatible with a variety of game pads (GameCube, Classic Controllers, 8bitdo M30 USB, Wiimotes, Astro City Mini pad, and more to come 
 - Menu music and UI sounds, each switchable in Settings (the audio files are not in this repository, see below)
 - Homebrew Channel app with icon and description (AMAZING)
+- ability to add custom game art 
 
 ## Compatible games
 
