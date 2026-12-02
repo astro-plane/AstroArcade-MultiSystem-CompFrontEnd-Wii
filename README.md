@@ -12,7 +12,7 @@ It also grew out of my own Marvel vs. Capcom 2 Wii port, [astro-plane/MVC2-Naomi
 
 **No ROMs or game data are included, and none ever should be.** You supply your own legally obtained ROM sets.
 
-**100% vibecoded on my end
+100% vibecoded on my end
 
 ## Features
 
@@ -144,7 +144,7 @@ sd:/cps2/                 settings the front end writes: cps2.cfg, launcher.cfg,
 | HORI Pokken pad (0F0D:0092) | USB | Supported in code, not working on the Wii. In testing the Wii didn't like it when this pad was plugged in don't bother, though it might work over a power USB hub |
 
 Notes for USB pads on the Wii. Plug the pad in before booting into Astro Arcade from the Homebrew Channel, only one USB pad can be used at a time. 
-I'm still working out how to manage the controller hierarchy, so be sure to configure the order in the front end before starting a game if you use a USB Pad and if you're playing with a friend who's P1 on the Wiimote.
+I'm still working out how my frontend manages the controller hierarchy, so be sure to configure the order in the front end before starting a game as P1 on the USB Pad with afriend who's also P1 on the Wiimote.
 
 ## Controls
 
