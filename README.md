@@ -2,7 +2,7 @@
 
 **A multi-system decomp front end for the Nintendo Wii.** 60fps, no framedrops, no emulation. 
 The goal of this project is to bring an accurate arcade experience at home since Wii's are cheap and plentiful.
-Games are statically recompiled using available decomps and recmops to native
+Games are statically recompiled using available decomps and recomps to the Wii's native
 PowerPC code. The Astro Arcade frontend helps you list, configure and launch your recompiled games.
 As of today it runs Capcom CP System I and II games; more arcade ports are planned. 
 
@@ -183,6 +183,7 @@ sounds if that file exists. Neither is in this repository. Without them the fron
 - Online play from the upstream project is not part of the Wii build.
 - per controller and per game button config will be added later
 - if you have an arcade stick create an issue with the type of stick you have and the logs in the `sd:/cps2/` folder
+- I'm going to look into a Xbox 360 build once I feel this project is feature complete
 
 ## License and credits
 
