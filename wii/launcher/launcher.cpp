@@ -12,6 +12,7 @@
 #include <ogc/lwp_watchdog.h>
 #include <ogc/usb.h>
 #include <asndlib.h>
+#include "../astropad.h"
 #if __has_include("sfx.h")
 #include "sfx.h"
 #define HAVE_SFX 1
@@ -364,7 +365,29 @@ static void ImageFit(Img &im, float bx, float by, float bw, float bh, int alpha 
 enum {
     kUp = 1, kDown = 2, kLeft = 4, kRight = 8, kA = 16, kB = 32, kX = 64, kY = 128, kL = 256, kR = 512, kTest = 1024, kStartB = 2048, kQuit = 4096
 };
-static int g_device; // 0 GameCube pad, 1 Classic Controller, 2 Wii Remote: the last one used
+static int g_device; // 0 GameCube pad, 1 Classic Controller, 2 Wii Remote, 3 Astro City pad: the last one used
+// button names in the on-screen hints, for the controller in use: {a} accept, {b} back, {x} moves/details, {y} favourite / reset
+static const char *H(const char *t) {
+    static char buf[4][160];
+    static int n;
+    char *o = buf[n = (n + 1) & 3];
+    int k = 0;
+    while (*t && k < 150) {
+        if (t[0] == '{' && t[2] == '}') {
+            const char *r = "?";
+            if (t[1] == 'a') r = g_device == 3 ? "E" : "A";
+            else if (t[1] == 'b') r = g_device == 3 ? "D" : "B";
+            else if (t[1] == 'x') r = g_device == 3 ? "A" : "X";
+            else if (t[1] == 'y') r = g_device == 3 ? "B" : "Y";
+            while (*r && k < 150) o[k++] = *r++;
+            t += 3;
+        } else {
+            o[k++] = *t++;
+        }
+    }
+    o[k] = 0;
+    return o;
+}
 static int g_repeat[4];
 static unsigned g_prev;
 
@@ -420,6 +443,20 @@ static unsigned ReadPads() {
     set(wd & WPAD_BUTTON_1, kX, 2);
     set(wd & WPAD_BUTTON_MINUS, kTest, 2);
     set(wd & WPAD_BUTTON_PLUS, kR, 2);
+    const unsigned ap = astropad::Bits();
+    set(ap & astropad::kUp, kUp, 3);
+    set(ap & astropad::kDown, kDown, 3);
+    set(ap & astropad::kLeft, kLeft, 3);
+    set(ap & astropad::kRight, kRight, 3);
+    set(ap & astropad::kB2, kA, 3); // (the pad's own letters: E accepts, D goes back, C and F flip the tabs, A is X, B is Y)
+    set(ap & astropad::kB1, kB, 3);
+    set(ap & astropad::kB4, kX, 3);
+    set(ap & astropad::kB5, kY, 3);
+    set(ap & astropad::kB6, kL, 3);
+    set(ap & astropad::kB3, kR, 3);
+    set(ap & astropad::kStart, kStartB, 3);
+    set(ap & astropad::kCoin, kTest, 3);
+    if (ap & astropad::kHome) b |= kQuit; // (Home leaves, as on the Wii Remote)
     if ((wd & (WPAD_CLASSIC_BUTTON_HOME | WPAD_BUTTON_HOME)) ||
         ((pd & (PAD_TRIGGER_L | PAD_TRIGGER_R | PAD_BUTTON_START)) == (PAD_TRIGGER_L | PAD_TRIGGER_R | PAD_BUTTON_START)))
         b |= kQuit;
@@ -446,6 +483,19 @@ static unsigned Pressed(unsigned now) {
 static int g_video = 1;   // 0 480i, 1 240p, 2 480p
 static bool g_sharp;      // nearest-pixel scaling in the games
 static bool g_gpu = true; // the GX renderer
+static bool g_defl = true; // 480i deflicker filter (cps2.cfg "deflicker")
+static void ApplyDeflicker() {
+    if (g_rmode->viTVMode & VI_NON_INTERLACE) return; // (only 480i flickers)
+    static const u8 on[7] = {8, 8, 10, 12, 10, 8, 8}, off[7] = {0, 0, 21, 22, 21, 0, 0};
+    u8 v[7];
+    memcpy(v, g_defl ? on : off, 7);
+    GX_SetCopyFilter(g_rmode->aa, g_rmode->sample_pattern, GX_TRUE, v);
+}
+static int g_ax, g_ay; // screen alignment: the picture moved by this many pixels across and lines down (240p lines)
+static void ApplyAlign() {
+    const float f = g_rmode->efbHeight / 240.0f;
+    GX_SetViewport((float)g_ax, g_ay * f, g_rmode->fbWidth, g_rmode->efbHeight, 0, 1);
+}
 static bool g_fav[kNumGames];
 static int g_last = -1;
 
@@ -456,6 +506,9 @@ static void ReadCfg() {
         while (fgets(line, sizeof line, f)) {
             if (line[0] == '#') continue;
             if (strstr(line, "filter")) g_sharp = strstr(line, "sharp") != nullptr;
+            if (!strncmp(line, "deflicker", 9)) { const char *q = strchr(line, '='); if (q) g_defl = atoi(q + 1) != 0; }
+            if (!strncmp(line, "alignx", 6)) { const char *q = strchr(line, '='); if (q) g_ax = atoi(q + 1); }
+            if (!strncmp(line, "aligny", 6)) { const char *q = strchr(line, '='); if (q) g_ay = atoi(q + 1); }
             if (strstr(line, "renderer")) g_gpu = strstr(line, "cpu") == nullptr;
             if (strstr(line, "video")) g_video = strstr(line, "480i") ? 0 : strstr(line, "240") ? 1 : strstr(line, "480p") ? 2 : g_video;
         }
@@ -498,18 +551,20 @@ static u8 *g_mbuf[4], *g_msil;
 static volatile int g_mfilled, g_mplayed;
 static volatile bool g_mstop, g_mon;
 static lwp_t g_mthr;
+static volatile int g_mcb;
 static void MusCb(s32 v) {
-    if (ASND_StatusVoice(v) != SND_WAITING) return;
+    g_mcb = g_mcb + 1;
     if (g_mfilled > g_mplayed) {
-        ASND_AddVoice(v, g_mbuf[g_mplayed & 3], kMusBuf);
-        g_mplayed = g_mplayed + 1;
+        if (ASND_AddVoice(v, g_mbuf[g_mplayed & 3], kMusBuf) == SND_OK) g_mplayed = g_mplayed + 1;
     } else {
         ASND_AddVoice(v, g_msil, kMusBuf);
     }
 }
 static void *MusThread(void *) {
+    Log("music: thread start");
     FILE *f = fopen(HOME "/theme.pcm", "rb");
-    if (!f) return nullptr;
+    if (!f) { Log("music: cannot open theme.pcm"); return nullptr; }
+    Log("music: theme.pcm open");
     auto fill = [&](u8 *b) {
         int got = 0;
         while (got < kMusBuf) {
@@ -527,8 +582,14 @@ static void *MusThread(void *) {
     fill(g_mbuf[1]);
     g_mfilled = 2;
     g_mplayed = 1;
-    ASND_SetVoice(0, VOICE_STEREO_16BIT, 32000, 0, g_mbuf[0], kMusBuf, 200, 200, MusCb);
+    { char b[64]; snprintf(b, sizeof b, "music: SetVoice -> %d", (int)ASND_SetVoice(0, VOICE_STEREO_16BIT, 32000, 0, g_mbuf[0], kMusBuf, 200, 200, MusCb)); Log(b); }
+    if (ASND_AddVoice(0, g_mbuf[1], kMusBuf) == SND_OK) g_mplayed = 2; // (the queue starts full: the callback goes on from there)
+    int lastcb = 0, logs = 0;
     while (!g_mstop) {
+        if (g_mcb - lastcb >= 16 && logs < 6) {
+            lastcb = g_mcb; logs++;
+            char lb[96]; snprintf(lb, sizeof lb, "music: cb %d played %d filled %d status %d", (int)g_mcb, (int)g_mplayed, (int)g_mfilled, (int)ASND_StatusVoice(0)); Log(lb);
+        }
         if (g_mfilled - g_mplayed < 2) {
             fill(g_mbuf[g_mfilled & 3]);
             g_mfilled = g_mfilled + 1;
@@ -549,7 +610,8 @@ static void MusicStart() {
         DCFlushRange(g_msil, kMusBuf);
     }
     g_mstop = false;
-    g_mon = LWP_CreateThread(&g_mthr, MusThread, nullptr, nullptr, 16384, 70) == 0;
+    g_mon = LWP_CreateThread(&g_mthr, MusThread, nullptr, nullptr, 32768, 64) == 0;
+    Log(g_mon ? "music: started" : "music: thread create failed");
 }
 static void MusicStop() {
     if (!g_mon) return;
@@ -559,7 +621,7 @@ static void MusicStop() {
 }
 static void WriteCfg() {
     if (FILE *f = fopen(HOME "/cps2.cfg", "w")) {
-        fprintf(f, "video = %s\nfilter = %s\nrenderer = %s\nframeskip = 0\n", g_video == 0 ? "480i" : g_video == 1 ? "240p" : "480p", g_sharp ? "sharp" : "smooth", g_gpu ? "gx" : "cpu");
+        fprintf(f, "video = %s\nfilter = %s\nrenderer = %s\nframeskip = 0\nalignx = %d\naligny = %d\ndeflicker = %d\n", g_video == 0 ? "480i" : g_video == 1 ? "240p" : "480p", g_sharp ? "sharp" : "smooth", g_gpu ? "gx" : "cpu", g_ax, g_ay, g_defl ? 1 : 0);
         fclose(f);
     }
 }
@@ -598,7 +660,14 @@ static bool Installed(int i) {
     char path[128];
     snprintf(path, sizeof path, HOME "/games/%s.dol", kGames[i].id);
     struct stat st;
-    return stat(path, &st) == 0;
+    if (stat(path, &st) != 0) return false;
+    // the game's ROM set has to be on the card too: a folder, or a .zip or .7z
+    const char *ext[3] = {"", ".zip", ".7z"};
+    for (int e = 0; e < 3; e++) {
+        snprintf(path, sizeof path, HOME "/rom/%s%s", kGames[i].romset, ext[e]);
+        if (stat(path, &st) == 0) return true;
+    }
+    return false;
 }
 
 // ---------------------------------------------------------------- starting a game's program
@@ -697,8 +766,8 @@ static void DrawTabs() {
     static const char *names[4] = {"ALL", "CPS1", "CPS2", "FAV"};
     // the list's ivory panel
     Panel(15, 78, 274, 324, kIvT, kIvM, kIvBd, 10);
-    WPill(23, 86, 20, 22, "L", 0xffffffff, kDk, 11);
-    WPill(261, 86, 20, 22, "R", 0xffffffff, kDk, 11);
+    WPill(23, 86, 20, 22, g_device == 3 ? "C" : "L", 0xffffffff, kDk, 11);
+    WPill(261, 86, 20, 22, g_device == 3 ? "F" : "R", 0xffffffff, kDk, 11);
     float x = 46;
     for (int i = 0; i < 4; i++) {
         const bool on = i == g_tab;
@@ -819,7 +888,7 @@ static void DrawCard(int gi) {
         Text(mx + 6, my + 4, 10, 0x1e2433ff, Fit(g.moves[i].name, 10, mw * 0.5f).c_str());
         TextR(mx + mw - 6, my + 5, 9, 0xb81d5bff, Fit(g.moves[i].input, 9, mw * 0.5f - 8).c_str());
     }
-    if (!g.nmoves) Text(mx + 6, y + 70, 10, 0x6b7385ff, "Press X for the game's details");
+    if (!g.nmoves) Text(mx + 6, y + 70, 10, 0x6b7385ff, H("Press {x} for the game's details"));
 }
 
 static void PromptPill(float &x, float y, const char *btn, const char *what, Col fill, Col text) {
@@ -839,6 +908,12 @@ static void DrawFooter() {
         PromptPill(x, y, "1", "MOVES", kRose, 0xffffffff);
         PromptPill(x, y, "+", "TAB", 0xffffffff, kDk);
         PromptPill(x, y, "-", "OPTIONS", 0xffffffff, kDk);
+    } else if (g_device == 3) {
+        PromptPill(x, y, "E", "START", kGreen, 0x041c11ff);
+        PromptPill(x, y, "A", "MOVES", kRose, 0xffffffff);
+        PromptPill(x, y, "B", "FAV", 0xffffffff, kDk);
+        PromptPill(x, y, "C/F", "TAB", 0xffffffff, kDk);
+        PromptPill(x, y, "CREDIT", "OPTIONS", 0xffffffff, kDk);
     } else {
         PromptPill(x, y, "A", "START", kGreen, 0x041c11ff);
         PromptPill(x, y, "X", "MOVES", kRose, 0xffffffff);
@@ -868,7 +943,7 @@ static void DrawMoves(int gi) {
         TextR(510, y + 1, 11, kMint, Fit(g.moves[i].input, 11, 170).c_str());
         y += 22;
     }
-    TextC(320, 362, 10, 0x64748bff, "B: BACK");
+    TextC(320, 362, 10, 0x64748bff, H("{b}: BACK"));
 }
 
 static int g_rot; // the open game's screen: 0 normal, 1 rotated right, 2 rotated left (sd:/cps2/<rom set>.rot)
@@ -897,6 +972,7 @@ static char g_usbInfo[120] = "USB: NOT SCANNED";
 static usb_device_entry g_usbList[8] ATTRIBUTE_ALIGN(32);
 static int g_usbCnt;
 static void ScanUsb() {
+    if (astropad::g_started) { snprintf(g_usbInfo, sizeof g_usbInfo, "USB: ASTRO CITY PAD: %s", astropad::g_status); return; }
     static bool done;
     if (done) return; // once per run: scanning again (and closing USB) crashed the launcher
     done = true;
@@ -923,7 +999,7 @@ static void ScanUsb() {
     }
 }
 // player assignment: which controller is player 1..4 (sd:/cps2/players.cfg: "p1 = gc0", "p2 = cl1", "p3 = none"); the games read it
-struct Slot { int kind, idx; }; // kind 0 none, 1 GameCube pad (port idx), 2 Classic Controller (Wii Remote slot idx)
+struct Slot { int kind, idx; }; // kind 0 none, 1 GameCube pad (port idx), 2 Classic Controller (Wii Remote slot idx), 3 Astro City pad
 static Slot g_slot[4];
 static void LoadAssign() {
     for (auto &x : g_slot) x = {0, 0};
@@ -935,6 +1011,7 @@ static void LoadAssign() {
             if (sscanf(line, "p%d = %2s%d", &n, kind, &idx) == 3 && n >= 1 && n <= 4) {
                 if (!strcmp(kind, "gc")) g_slot[n - 1] = {1, idx};
                 if (!strcmp(kind, "cl")) g_slot[n - 1] = {2, idx};
+                if (!strcmp(kind, "as")) g_slot[n - 1] = {3, 0};
             }
         }
         fclose(f);
@@ -948,6 +1025,7 @@ static void SaveAssign() {
         for (int i = 0; i < 4; i++) {
             if (g_slot[i].kind == 1) fprintf(f, "p%d = gc%d\n", i + 1, g_slot[i].idx);
             else if (g_slot[i].kind == 2) fprintf(f, "p%d = cl%d\n", i + 1, g_slot[i].idx);
+            else if (g_slot[i].kind == 3) fprintf(f, "p%d = as0\n", i + 1);
             else fprintf(f, "p%d = none\n", i + 1);
         }
         fclose(f);
@@ -962,6 +1040,7 @@ static void AssignStep() {
     int next = -1;
     for (int i = 0; i < 4; i++) if (!g_slot[i].kind) { next = i; break; }
     if (next < 0) return;
+    if ((astropad::Bits() & (astropad::kB6 | astropad::kB3)) == (astropad::kB6 | astropad::kB3) && !Assigned(3, 0)) { g_slot[next] = {3, 0}; Sfx(5); return; }
     for (int c = 0; c < 4; c++) {
         if (PAD_ButtonsHeld(c) & PAD_TRIGGER_L && PAD_ButtonsHeld(c) & PAD_TRIGGER_R && !Assigned(1, c)) { g_slot[next] = {1, c}; Sfx(5); return; }
         u32 type;
@@ -975,7 +1054,7 @@ static void DrawAssign() {
     Rect(0, 0, 640, 480, 0x000000e0);
     Panel(90, 70, 460, 340, kIvT, kIvM, kIvBd, 10);
     Text(106, 82, 16, kDk, "CONTROLLER ORDER");
-    Text(106, 104, 10, 0x555e70ff, "PRESS L+R (ZL+ZR ON A CLASSIC CONTROLLER) ON EACH CONTROLLER, PLAYER 1 FIRST");
+    Text(106, 104, 10, 0x555e70ff, "PRESS L+R (ZL+ZR CLASSIC, BUTTONS C+F ASTRO PAD) ON EACH CONTROLLER, PLAYER 1 FIRST");
     int next = -1;
     for (int i = 0; i < 4; i++) if (!g_slot[i].kind) { next = i; break; }
     for (int i = 0; i < 4; i++) {
@@ -989,118 +1068,111 @@ static void DrawAssign() {
         char t[40];
         if (g_slot[i].kind == 1) { snprintf(t, sizeof t, "GAMECUBE PAD %d", g_slot[i].idx + 1); v = t; }
         else if (g_slot[i].kind == 2) { snprintf(t, sizeof t, "CLASSIC CONTROLLER %d", g_slot[i].idx + 1); v = t; }
+        else if (g_slot[i].kind == 3) { snprintf(t, sizeof t, "ASTRO CITY PAD"); v = t; }
         else v = on ? "PRESS L+R..." : "EMPTY";
         TextR(520, y + 14, 13, g_slot[i].kind ? (on ? kMint : 0x00663bff) : (on ? kAmber : 0x6b7385ff), v);
     }
     Text(106, 342, 10, 0x555e70ff, "NOTHING ASSIGNED: THE GAMES USE THE DEFAULT ORDER (CLASSIC FIRST, THEN GAMECUBE).");
-    Text(106, 386, 10, 0x555e70ff, "Y: CLEAR ALL    X: PAD TEST    A / B: SAVE AND BACK");
+    Text(106, 386, 10, 0x555e70ff, H("{y}: CLEAR ALL    {x}: PAD TEST    {a} / {b}: SAVE AND BACK"));
 }
-// the Astro City pad (USB 0CA3:0027): opened once, its input report read with a HID GET_REPORT each frame
-static s32 g_padFd = -1;
-static u8 *g_padBuf;
-static u8 g_padRep[16], g_padLast[16];
-static int g_padLen;
+// the Astro City pad (USB 0CA3:0027): see astropad.h
 static char g_padMsg[80] = "NOT OPENED";
-static void PadOpen() {
-    if (g_padFd >= 0) return;
-    int at = -1;
-    for (int i = 0; i < g_usbCnt && i < 8; i++)
-        if (g_usbList[i].vid == 0x0CA3 && g_usbList[i].pid == 0x0027) at = i;
-    if (at < 0) {
-        snprintf(g_padMsg, sizeof g_padMsg, "PAD NOT FOUND (PLUG IT IN BEFORE STARTING)");
-        return;
-    }
-    if (!g_padBuf) g_padBuf = (u8 *)memalign(32, 64);
-    const s32 r = USB_OpenDevice(g_usbList[at].device_id, g_usbList[at].vid, g_usbList[at].pid, &g_padFd);
-    char b[160];
-    snprintf(b, sizeof b, "pad open: result %d fd %d", (int)r, (int)g_padFd);
-    Log(b);
-    if (r < 0) {
-        g_padFd = -1;
-        snprintf(g_padMsg, sizeof g_padMsg, "COULD NOT OPEN THE PAD (%d)", (int)r);
-        return;
-    }
-    snprintf(g_padMsg, sizeof g_padMsg, "PAD OPEN");
-    static usb_devdesc dd ATTRIBUTE_ALIGN(32);
-    if (USB_GetDescriptors(g_padFd, &dd) >= 0) {
-        for (int c = 0; c < dd.bNumConfigurations; c++)
-            for (int i = 0; i < dd.configurations[c].bNumInterfaces; i++) {
-                const usb_interfacedesc &id = dd.configurations[c].interfaces[i];
-                snprintf(b, sizeof b, "pad interface %d: class %d sub %d proto %d endpoints %d", id.bInterfaceNumber, id.bInterfaceClass, id.bInterfaceSubClass, id.bInterfaceProtocol, id.bNumEndpoints);
-                Log(b);
-                for (int e = 0; e < id.bNumEndpoints; e++) {
-                    snprintf(b, sizeof b, "pad endpoint %02X attr %d size %d interval %d", id.endpoints[e].bEndpointAddress, id.endpoints[e].bmAttributes, id.endpoints[e].wMaxPacketSize, id.endpoints[e].bInterval);
-                    Log(b);
-                }
-            }
-        USB_FreeDescriptors(&dd);
-    }
-}
+static void PadOpen() {}
 static void PadPoll() {
-    if (g_padFd < 0) return;
-    memset(g_padBuf, 0, 64);
-    const s32 r = USB_WriteCtrlMsg(g_padFd, 0xA1, 0x01, 0x0100, 0, 8, g_padBuf);
-    if (r <= 0) {
-        snprintf(g_padMsg, sizeof g_padMsg, "READ FAILED (%d)", (int)r);
-        return;
-    }
-    snprintf(g_padMsg, sizeof g_padMsg, "PAD OPEN, %d BYTES", (int)r);
-    g_padLen = r > 16 ? 16 : r;
-    memcpy(g_padRep, g_padBuf, g_padLen);
-    if (memcmp(g_padRep, g_padLast, 16)) { // log every change: the buttons pressed show up here
-        char b[100], t[8];
-        b[0] = 0;
-        strcpy(b, "pad report:");
-        for (int i = 0; i < g_padLen; i++) { snprintf(t, sizeof t, " %02X", g_padRep[i]); strcat(b, t); }
-        Log(b);
-        memcpy(g_padLast, g_padRep, 16);
-    }
+    if (!astropad::g_found) snprintf(g_padMsg, sizeof g_padMsg, "PAD NOT FOUND (PLUG IT IN BEFORE STARTING)");
+    else snprintf(g_padMsg, sizeof g_padMsg, "PAD OPEN: %d REPORTS", (int)astropad::g_reports);
 }
 static void DrawPadTest() {
     Rect(0, 0, 640, 480, 0x000000e0);
     Panel(90, 70, 460, 340, kIvT, kIvM, kIvBd, 10);
     Text(106, 82, 16, kDk, "PAD TEST");
-    Text(106, 104, 10, 0x555e70ff, "ASTRO CITY PAD (USB 0CA3:0027). PRESS EACH BUTTON ONE AT A TIME.");
+    Text(106, 104, 10, 0x555e70ff, "ASTRO CITY PAD (USB 0CA3:0027). PRESS BUTTONS TO SEE THEM.");
     Text(106, 130, 12, 0x252c3dff, g_padMsg);
     char b[100], t[8];
     strcpy(b, "REPORT:");
-    for (int i = 0; i < g_padLen; i++) { snprintf(t, sizeof t, " %02X", g_padRep[i]); strcat(b, t); }
-    Text(106, 160, 16, kDk, g_padLen ? b : "REPORT: --");
-    Text(106, 210, 10, 0x555e70ff, "EVERY CHANGE IS ALSO WRITTEN TO sd:/cps2/launcher.log");
-    Text(106, 226, 10, 0x555e70ff, "PRESS IN THIS ORDER: UP DOWN LEFT RIGHT, THEN BUTTONS 1 2 3 4 5 6, THEN START AND COIN");
-    Text(106, 386, 10, 0x555e70ff, "B: BACK");
+    for (int i = 0; i < 8; i++) { snprintf(t, sizeof t, " %02X", astropad::g_raw[i]); strcat(b, t); }
+    Text(106, 160, 16, kDk, b);
+    const unsigned v = astropad::Bits();
+    snprintf(b, sizeof b, "%s%s%s%s  %s%s%s%s%s%s  %s%s", v & astropad::kUp ? "UP " : "", v & astropad::kDown ? "DOWN " : "", v & astropad::kLeft ? "LEFT " : "", v & astropad::kRight ? "RIGHT " : "",
+             v & astropad::kB4 ? "A " : "", v & astropad::kB5 ? "B " : "", v & astropad::kB6 ? "C " : "", v & astropad::kB1 ? "D " : "", v & astropad::kB2 ? "E " : "", v & astropad::kB3 ? "F " : "",
+             v & astropad::kStart ? "START " : "", v & astropad::kCoin ? "CREDIT" : "");
+    Text(106, 200, 16, 0x00663bff, b);
+    Text(106, 386, 10, 0x555e70ff, H("{b}: BACK"));
 }
 static int g_testSel;
 static bool g_dipEdit;
 static u8 g_dip[3];
 static int g_dipRow, g_dipCol;
 
+static void DrawAlign() {
+    const Col edge = 0xfde047ff, dim = 0x64748bff;
+    Rect(0, 0, 640, 480, 0x000000ff);
+    for (int i = 0; i < 640; i += 40) Rect(i, 0, i % 160 ? 2 : 3, 480, i % 160 ? 0x6b7280ff : 0xd1d5dbff); // (a grid of squares, the bigger ones brighter)
+    for (int i = 0; i < 480; i += 40) Rect(0, i, 640, i % 160 ? 2 : 3, i % 160 ? 0x6b7280ff : 0xd1d5dbff);
+    Rect(0, 0, 640, 4, edge); Rect(0, 476, 640, 4, edge);
+    Rect(0, 0, 4, 480, edge); Rect(636, 0, 4, 480, edge);
+    Rect(300, 239, 40, 2, dim); Rect(319, 220, 2, 40, dim);
+    TextC(320, 150, 20, 0xffffffff, "SCREEN ALIGNMENT");
+    TextC(320, 184, 12, 0x93c5fdff, "MOVE THE PICTURE UNTIL THE YELLOW BORDER SITS ON THE EDGE OF YOUR SCREEN");
+    char b[48];
+    snprintf(b, sizeof b, "ACROSS %+d     DOWN %+d", g_ax, g_ay);
+    TextC(320, 280, 16, kAmber, b);
+    TextC(320, 316, 11, 0x94a3b8ff, H("D-PAD: MOVE     {y}: RESET     {a} OR {b}: DONE"));
+}
+
+static int g_vidSel;
 static void DrawTest(int gi) {
     Rect(0, 0, 640, 480, 0x000000d8);
     Panel(90, 70, 460, 340, 0x070d24ff, 0x050814ff, 0x3b82f6ff, 8);
     Text(106, 82, 16, 0x67e8f9ff, "CAPCOM SYSTEM TEST / SETTINGS");
     Text(106, 104, 10, 0x93c5fdff, "SAVED TO sd:/cps2");
-    static const char *items[10] = {"VIDEO OUTPUT", "PICTURE SCALING", "RENDERER", "GAME SETTINGS", "SCREEN (THIS GAME)", "ARCADE MENU (THIS GAME)", "CONTROLLER ORDER", "MENU MUSIC", "UI SOUNDS", "SAVE & EXIT"};
-    const char *vals[10] = {g_video == 0 ? "480i" : g_video == 1 ? "240p CRT" : "480p", g_sharp ? "SHARP PIXELS" : "SMOOTH", g_gpu ? "GPU (GX)" : "CPU", "EDIT...", kRotNames[g_rot], "OPEN...", "SET UP...", g_music ? "ON" : "OFF", g_sfx ? "ON" : "OFF", ""};
-    for (int i = 0; i < 10; i++) {
-        const float y = 116 + i * 24;
+    static const char *items[8] = {"VIDEO", "GAME SETTINGS", "SCREEN (THIS GAME)", "ARCADE MENU (THIS GAME)", "CONTROLLER ORDER", "MENU MUSIC", "UI SOUNDS", "SAVE & EXIT"};
+    const char *vals[8] = {g_video == 0 ? "480i" : g_video == 1 ? "240p CRT" : "480p", "EDIT...", kRotNames[g_rot], "OPEN...", "SET UP...", g_music ? "ON" : "OFF", g_sfx ? "ON" : "OFF", ""};
+    for (int i = 0; i < 8; i++) {
+        const float y = 116 + i * 29;
         const bool on = i == g_testSel;
-        Panel(106, y, 428, 21, on ? 0x1e3a8aff : 0x0b1230ff, on ? 0x172554ff : 0x0b1230ff, on ? kCyan : 0x1e3a8aff, 5);
+        Panel(106, y, 428, 26, on ? 0x1e3a8aff : 0x0b1230ff, on ? 0x172554ff : 0x0b1230ff, on ? kCyan : 0x1e3a8aff, 5);
         char b[48];
         snprintf(b, sizeof b, "%d. %s", i + 1, items[i]);
-        Text(118, y + 4, 13, 0x67e8f9ff, b);
-        if (i < 9) {
-            if (on && (i < 3 || i == 4 || i == 7 || i == 8)) Text(346, y + 7, 13, 0x93c5fdff, "<");
-            TextC(450, y + 7, 13, kAmber, vals[i]);
-            if (on && (i < 3 || i == 4 || i == 7 || i == 8)) Text(536, y + 7, 13, 0x93c5fdff, ">");
+        Text(118, y + 6, 13, 0x67e8f9ff, b);
+        if (i < 7) {
+            if (on && (i == 2 || i == 5 || i == 6)) Text(346, y + 9, 13, 0x93c5fdff, "<");
+            TextC(450, y + 9, 13, kAmber, vals[i]);
+            if (on && (i == 2 || i == 5 || i == 6)) Text(536, y + 9, 13, 0x93c5fdff, ">");
         }
     }
     char b[96];
     snprintf(b, sizeof b, "OPTIONS FOR: %s", kGames[gi].name);
-    Text(106, 360, 10, 0x93c5fdff, Fit(b, 10, 420).c_str());
-    Text(106, 374, 10, 0x64748bff, "VIDEO, SCALING, RENDERER: ALL GAMES. SCREEN AND ARCADE MENU: THIS GAME.");
+    Text(106, 354, 10, 0x93c5fdff, Fit(b, 10, 420).c_str());
+    Text(106, 368, 10, 0x64748bff, "VIDEO, MUSIC, SOUNDS: ALL GAMES. SCREEN AND ARCADE MENU: THIS GAME.");
     Text(106, 398, 9, 0x94a3b8ff, g_usbInfo);
-    Text(106, 386, 10, 0x64748bff, "UP/DOWN: ITEM    LEFT/RIGHT: CHANGE    A: SELECT    B: BACK");
+    Text(106, 386, 10, 0x64748bff, H("UP/DOWN: ITEM    LEFT/RIGHT: CHANGE    {a}: SELECT    {b}: BACK"));
+}
+static void DrawVideo() {
+    Rect(0, 0, 640, 480, 0x000000d8);
+    Panel(90, 70, 460, 340, 0x070d24ff, 0x050814ff, 0x3b82f6ff, 8);
+    Text(106, 82, 16, 0x67e8f9ff, "VIDEO");
+    Text(106, 104, 10, 0x93c5fdff, "SAVED TO sd:/cps2/cps2.cfg: ALL GAMES AND THIS FRONT END");
+    static const char *items[5] = {"VIDEO OUTPUT", "PICTURE SCALING", "DEFLICKER (480i ONLY)", "SCREEN ALIGNMENT", "BACK"};
+    static char alignTxt[24];
+    snprintf(alignTxt, sizeof alignTxt, "X%+d  Y%+d", g_ax, g_ay);
+    const char *vals[5] = {g_video == 0 ? "480i" : g_video == 1 ? "240p CRT" : "480p", g_sharp ? "SHARP PIXELS" : "SMOOTH", g_defl ? "ON" : "OFF", alignTxt, ""};
+    for (int i = 0; i < 5; i++) {
+        const float y = 116 + i * 29;
+        const bool on = i == g_vidSel;
+        Panel(106, y, 428, 26, on ? 0x1e3a8aff : 0x0b1230ff, on ? 0x172554ff : 0x0b1230ff, on ? kCyan : 0x1e3a8aff, 5);
+        char b[48];
+        snprintf(b, sizeof b, "%d. %s", i + 1, items[i]);
+        Text(118, y + 6, 13, 0x67e8f9ff, b);
+        if (i < 4) {
+            if (on && i < 3) Text(346, y + 9, 13, 0x93c5fdff, "<");
+            TextC(450, y + 9, 13, kAmber, vals[i]);
+            if (on && i < 3) Text(536, y + 9, 13, 0x93c5fdff, ">");
+        }
+    }
+    Text(106, 276, 10, 0x64748bff, "240P CRT: NO FLICKER, SO DEFLICKER DOES NOTHING THERE. 480I: DEFLICKER SOFTENS THIN LINES.");
+    Text(106, 292, 10, 0x64748bff, "SCREEN ALIGNMENT: MOVE THE PICTURE UP, DOWN, LEFT OR RIGHT TO FIT YOUR CRT.");
+    Text(106, 386, 10, 0x64748bff, H("UP/DOWN: ITEM    LEFT/RIGHT: CHANGE    {a}: SELECT    {b}: BACK"));
 }
 
 // ---- the game's options (its DIP switches, by name) and presets
@@ -1200,7 +1272,7 @@ static void DrawDip(int gi) {
     const int ndip = g.nopts ? g.nopts + 1 : 0, total = DipRows(gi);
     if (!total) {
         Wrap(106, 150, 420, 13, 18, 0x252c3dff, "This game has no adjustable settings yet. It runs with its standard arcade settings.");
-        TextC(320, 390, 10, 0x555e70ff, "B: BACK");
+        TextC(320, 390, 10, 0x555e70ff, H("{b}: BACK"));
         return;
     }
     if (g_dipRow < g_dipTop) g_dipTop = g_dipRow;
@@ -1237,7 +1309,7 @@ static void DrawDip(int gi) {
         const float th = 266.0f * 7 / total, ty = 114 + (266.0f - th) * g_dipTop / (total - 7);
         Rect(538, ty, 4, th, 0x9f9787ff);
     }
-    Text(106, 392, 10, 0x555e70ff, "UP/DOWN: SETTING   LEFT/RIGHT: CHANGE   B: SAVE AND BACK");
+    Text(106, 392, 10, 0x555e70ff, H("UP/DOWN: SETTING   LEFT/RIGHT: CHANGE   {b}: SAVE AND BACK"));
 }
 
 static void DrawBackground() {
@@ -1296,6 +1368,11 @@ int main() {
     mkdir(HOME "/games", 0777);
     mkdir(HOME "/art", 0777);
     ReadCfg();
+    astropad::Start();
+    { char b[96]; snprintf(b, sizeof b, "astro pad: %s", astropad::g_status); Log(b); }
+    { char b[200]; snprintf(b, sizeof b, "pad endpoints: %s -> using %02X/%d reports %d", astropad::g_epInfo, astropad::g_ep, astropad::g_epSize, (int)astropad::g_reports); Log(b); }
+    ApplyAlign();
+    ApplyDeflicker();
     for (int i = 0; i < kNumGames; i++) {
         g_inst[i] = Installed(i);
         g_installedCount += g_inst[i];
@@ -1308,14 +1385,24 @@ int main() {
     int overlay = 0; // 0 none, 1 moves, 2 test
     bool quit = false;
     while (!quit) {
+        { static bool once; if (astropad::g_found && !once) { once = true; char eb[160]; snprintf(eb, sizeof eb, "pad endpoints: %s -> using %02X/%d", astropad::g_epInfo, astropad::g_ep, astropad::g_epSize); Log(eb); } }
+        {   // (calibration) every change of the pad's report goes in the log as "raw: ..."
+            static unsigned char last[16]; static int n;
+            if (astropad::g_found && memcmp(last, astropad::g_raw, 16) && n < 600) {
+                memcpy(last, astropad::g_raw, 16); n++;
+                char rb[96]; snprintf(rb, sizeof rb, "raw:"); for (int i = 0; i < 12; i++) { char t[8]; snprintf(t, sizeof t, " %02X", last[i]); strcat(rb, t); }
+                Log(rb);
+            }
+        }
+        if (astropad::Poll()) { char pb[96]; snprintf(pb, sizeof pb, "astro pad: %s", astropad::g_status); Log(pb); }
         const unsigned now = ReadPads();
         const unsigned p = Pressed(now);
         if (now & kQuit) break;
         const int gi = g_list.empty() ? -1 : g_list[g_sel];
-        if (overlay == 0 && (p & kTest)) Sfx(6);
+        if (overlay == 0 && (p & kTest)) Sfx(7);
         else if (overlay == 0 && gi >= 0 && (p & kY) && g_device != 2) Sfx(9);
         else if (overlay == 0 && gi >= 0 && (p & (kA | kStartB))) Sfx(g_inst[gi] ? 8 : 4);
-        else if (overlay == 2 && !g_dipEdit && ((p & (kB | kTest)) || ((p & kA) && g_testSel == 9))) Sfx(7);
+        else if (overlay == 2 && !g_dipEdit && ((p & (kB | kTest)) || ((p & kA) && g_testSel == 7))) Sfx(6);
         else if (p & (kUp | kDown | kLeft | kRight)) Sfx(0);
         else if (p & (kL | kR)) Sfx(3);
         else if (p & kA) Sfx(1);
@@ -1367,8 +1454,10 @@ int main() {
                     Log(path);
                     MusicStop();
                     AudioDown();
+                    astropad::Stop(); // (let the pad go before the game starts: a read left waiting would write into the game)
                     const char *err = BootDol(path, ArenaAlloc);
                     AudioUp();
+                    astropad::Start(); // (the game did not start: the pad again)
                     MusicStart();
                     char b[160];
                     snprintf(b, sizeof b, "COULD NOT START: %s", err);
@@ -1376,6 +1465,17 @@ int main() {
                     Toast(b);
                     VIDEO_SetBlack(FALSE);
                 }
+            }
+        } else if (overlay == 5) {
+            if (p & kLeft) g_ax = std::max(g_ax - 1, -64);
+            if (p & kRight) g_ax = std::min(g_ax + 1, 64);
+            if (p & kUp) g_ay = std::max(g_ay - 1, -32);
+            if (p & kDown) g_ay = std::min(g_ay + 1, 32);
+            if (p & kY) { g_ax = 0; g_ay = 0; }
+            ApplyAlign();
+            if (p & (kA | kB | kTest)) {
+                WriteCfg();
+                overlay = 6;
             }
         } else if (overlay == 4) {
             PadOpen();
@@ -1392,28 +1492,28 @@ int main() {
         } else if (overlay == 1) {
             if (p & (kB | kX | kA)) overlay = 0;
         } else if (overlay == 2 && !g_dipEdit) {
-            if (p & kDown) g_testSel = (g_testSel + 1) % 10;
-            if (p & kUp) g_testSel = (g_testSel + 9) % 10;
+            if (p & kDown) g_testSel = (g_testSel + 1) % 8;
+            if (p & kUp) g_testSel = (g_testSel + 7) % 8;
             const int d = ((p & kRight) ? 1 : 0) - ((p & kLeft) ? 1 : 0);
             if (d) {
-                if (g_testSel == 0) g_video = (g_video + 3 + d) % 3;
-                if (g_testSel == 1) g_sharp = !g_sharp;
-                if (g_testSel == 2) g_gpu = !g_gpu;
-                if (g_testSel == 4) g_rot = (g_rot + 3 + d) % 3;
-                if (g_testSel == 7) { g_music = !g_music; if (g_music) MusicStart(); else MusicStop(); WriteFav(g_last); }
-                if (g_testSel == 8) { g_sfx = !g_sfx; WriteFav(g_last); }
+                if (g_testSel == 2) g_rot = (g_rot + 3 + d) % 3;
+                if (g_testSel == 5) { g_music = !g_music; if (g_music) MusicStart(); else MusicStop(); WriteFav(g_last); }
+                if (g_testSel == 6) { g_sfx = !g_sfx; WriteFav(g_last); }
             }
             if (p & kA) {
-                if (g_testSel == 3 && gi >= 0) {
+                if (g_testSel == 0) {
+                    overlay = 6;
+                    g_vidSel = 0;
+                } else if (g_testSel == 1 && gi >= 0) {
                     LoadDip(kGames[gi], g_dip);
                     LoadCheats(gi);
                     g_dipTop = 0;
                     g_dipEdit = true;
                     g_dipRow = 0;
                     g_preset = 0;
-                } else if (g_testSel == 4) {
+                } else if (g_testSel == 2) {
                     g_rot = (g_rot + 1) % 3;
-                } else if (g_testSel == 5 && gi >= 0) {
+                } else if (g_testSel == 3 && gi >= 0) {
                     if (!g_inst[gi]) {
                         Toast("NOT INSTALLED");
                     } else {
@@ -1427,8 +1527,10 @@ int main() {
                         Loading(kGames[gi].name);
                         MusicStop();
                     AudioDown();
+                    astropad::Stop(); // (let the pad go before the game starts: a read left waiting would write into the game)
                     const char *err = BootDol(path, ArenaAlloc);
                     AudioUp();
+                    astropad::Start(); // (the game did not start: the pad again)
                     MusicStart();
                         char b[160];
                         snprintf(b, sizeof b, "COULD NOT START: %s", err);
@@ -1437,32 +1539,46 @@ int main() {
                         remove(HOME "/testmenu.flag");
                         VIDEO_SetBlack(FALSE);
                     }
-                } else if (g_testSel == 6) {
+                } else if (g_testSel == 4) {
                     overlay = 3;
                     LoadAssign();
-                } else if (g_testSel == 7) {
+                } else if (g_testSel == 5) {
                     g_music = !g_music;
                     if (g_music) MusicStart(); else MusicStop();
                     WriteFav(g_last);
-                } else if (g_testSel == 8) {
+                } else if (g_testSel == 6) {
                     g_sfx = !g_sfx;
                     WriteFav(g_last);
-                } else if (g_testSel == 9) {
+                } else if (g_testSel == 7) {
                     if (gi >= 0) SaveRot(kGames[gi]);
                     WriteCfg();
                     overlay = 0;
-                } else if (g_testSel == 1) {
-                    g_sharp = !g_sharp;
-                } else if (g_testSel == 2) {
-                    g_gpu = !g_gpu;
-                } else if (g_testSel == 0) {
-                    g_video = (g_video + 1) % 3;
                 }
             }
             if (p & (kB | kTest)) {
                 if (gi >= 0) SaveRot(kGames[gi]);
                 WriteCfg();
                 overlay = 0;
+            }
+        } else if (overlay == 6) {
+            if (p & kDown) g_vidSel = (g_vidSel + 1) % 5;
+            if (p & kUp) g_vidSel = (g_vidSel + 4) % 5;
+            const int d = ((p & kRight) ? 1 : 0) - ((p & kLeft) ? 1 : 0);
+            if (d) {
+                if (g_vidSel == 0) g_video = (g_video + 3 + d) % 3;
+                if (g_vidSel == 1) g_sharp = !g_sharp;
+                if (g_vidSel == 2) { g_defl = !g_defl; ApplyDeflicker(); }
+            }
+            if (p & kA) {
+                if (g_vidSel == 0) g_video = (g_video + 1) % 3;
+                else if (g_vidSel == 1) g_sharp = !g_sharp;
+                else if (g_vidSel == 2) { g_defl = !g_defl; ApplyDeflicker(); }
+                else if (g_vidSel == 3) overlay = 5;
+                else { WriteCfg(); overlay = 2; }
+            }
+            if (p & (kB | kTest)) {
+                WriteCfg();
+                overlay = 2;
             }
         } else if (overlay == 2 && g_dipEdit && gi >= 0) {
             const Game &g = kGames[gi];
@@ -1513,6 +1629,11 @@ int main() {
             DrawTest(gi);
             if (g_dipEdit) DrawDip(gi);
         }
+        if (overlay == 6 && gi >= 0) {
+            DrawTest(gi);
+            DrawVideo();
+        }
+        if (overlay == 5) DrawAlign();
         if (g_toastT > 0) {
             g_toastT--;
             Panel(60, 372, 520, 26, 0x7f1d1dff, 0x450a0aff, 0xf87171ff, 5);

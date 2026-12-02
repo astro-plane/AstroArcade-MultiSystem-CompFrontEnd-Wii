@@ -18,6 +18,7 @@
 
 #define HOME "sd:/cps2"
 #include "bootdol.h"
+#include "astropad.h"
 #include <new>
 size_t Mem2Used();
 size_t Mem2Peak();
@@ -64,6 +65,7 @@ static void WaitHome() {
         if ((WPAD_ButtonsDown(0) & WPAD_BUTTON_HOME) || (WPAD_ButtonsDown(0) & WPAD_CLASSIC_BUTTON_HOME) || (PAD_ButtonsDown(0) & PAD_BUTTON_START)) break;
         VIDEO_WaitVSync();
     }
+    astropad::Stop();
     BootDol("sd:/apps/cps2/boot.dol", [](u32 sz) -> void * { return ::operator new(sz, std::nothrow); });
     exit(0);
 }
@@ -72,6 +74,8 @@ static bool g_frameskip = true; // "frameskip = 0" in cps2.cfg turns it off
 static bool g_sharp = false; // "filter = sharp": nearest-pixel scaling (uneven column widths) instead of smooth
 static int g_y0, g_vh; // the picture's place on the screen: whole-number line scale, centred
 static bool g_gpu = true; // "renderer = cpu" in cps2.cfg: the picture drawn by the CPU as before
+static bool g_defl = true; // "deflicker = 0" in cps2.cfg turns the 480i deflicker filter off
+static int g_ax, g_ay; // "alignx" / "aligny" in cps2.cfg: the picture moved across and down (pixels, and 240p lines)
 static int g_cheatXor = 1; // RetroArch's FBNeo cheat addresses count the 68000's work RAM byte-swapped; "cheatswap = 0" in cps2.cfg turns that off
 struct CheatPoke { uint32_t addr; uint8_t value; };
 static CheatPoke g_pokes[16];
@@ -96,6 +100,7 @@ static void ReadAssign() {
                 g_asg = true;
                 if (!strcmp(kind, "gc")) { g_asgKind[n - 1] = 1; g_asgIdx[n - 1] = idx; }
                 if (!strcmp(kind, "cl")) { g_asgKind[n - 1] = 2; g_asgIdx[n - 1] = idx; }
+                if (!strcmp(kind, "as")) { g_asgKind[n - 1] = 3; g_asgIdx[n - 1] = 0; }
             }
         }
         fclose(f);
@@ -110,6 +115,9 @@ static void ReadCfg() {
             if (line[0] != '#' && strstr(line, "frameskip") && strstr(line, "0")) g_frameskip = false;
             if (line[0] != '#' && strstr(line, "filter") && strstr(line, "sharp")) g_sharp = true;
             if (line[0] != '#' && strstr(line, "renderer") && strstr(line, "cpu")) g_gpu = false;
+            if (line[0] != '#' && !strncmp(line, "deflicker", 9)) { const char *q = strchr(line, '='); if (q) g_defl = atoi(q + 1) != 0; }
+            if (line[0] != '#' && !strncmp(line, "alignx", 6)) { const char *q = strchr(line, '='); if (q) g_ax = atoi(q + 1); }
+            if (line[0] != '#' && !strncmp(line, "aligny", 6)) { const char *q = strchr(line, '='); if (q) g_ay = atoi(q + 1); }
             if (line[0] != '#' && strstr(line, "cheatswap") && strstr(line, "0")) g_cheatXor = 0;
             if (line[0] == '#' || !strstr(line, "video")) continue;
             if (strstr(line, "480i")) g_want = 0;
@@ -168,7 +176,13 @@ static void GxStart() {
     GX_SetScissor(0, 0, g_mode->fbWidth, g_mode->efbHeight);
     GX_SetDispCopySrc(0, 0, g_mode->fbWidth, g_mode->efbHeight);
     GX_SetDispCopyDst(g_mode->fbWidth, xfbh);
-    GX_SetCopyFilter(g_mode->aa, g_mode->sample_pattern, GX_TRUE, g_mode->vfilter);
+    {
+        static const u8 on[7] = {8, 8, 10, 12, 10, 8, 8};
+        u8 v[7];
+        memcpy(v, on, 7);
+        if (!(g_mode->viTVMode & VI_NON_INTERLACE) && g_defl) GX_SetCopyFilter(g_mode->aa, g_mode->sample_pattern, GX_TRUE, v);
+        else GX_SetCopyFilter(g_mode->aa, g_mode->sample_pattern, GX_TRUE, g_mode->vfilter);
+    }
     GX_SetFieldMode(g_mode->field_rendering, (g_mode->viHeight == 2 * g_mode->xfbHeight) ? GX_ENABLE : GX_DISABLE);
     GX_SetCullMode(GX_CULL_NONE);
     GX_SetZMode(GX_FALSE, GX_ALWAYS, GX_FALSE);
@@ -242,10 +256,10 @@ static void Present(const uint32_t *pic) {
     const u64 t1 = gettime();
     GX_InvalidateTexAll();
     GX_LoadTexObj(&g_tex, GX_TEXMAP0);
-    const f32 w = g_mode->fbWidth, y0 = g_y0, h = g_y0 + g_vh;
+    const f32 w = g_mode->fbWidth, oy = g_ay * (g_mode->efbHeight / 240.0f), ox = (f32)g_ax, y0 = g_y0 + oy, h = g_y0 + g_vh + oy;
     if (g_rot) {
         // sideways: a 3:4 picture, full height, centred (a TV is 4:3, so it is 0.5625 of the width)
-        const f32 pw = w * 0.5625f, x0 = (w - pw) / 2, x1 = x0 + pw, ty0 = 0, ty1 = g_mode->efbHeight;
+        const f32 pw = w * 0.5625f, x0 = (w - pw) / 2 + ox, x1 = x0 + pw, ty0 = oy, ty1 = g_mode->efbHeight + oy;
         // corners top-left, top-right, bottom-right, bottom-left take these texture corners
         static const f32 uv[2][4][2] = {{{0, 1}, {0, 0}, {1, 0}, {1, 1}}, {{1, 0}, {1, 1}, {0, 1}, {0, 0}}};
         const f32 (*t)[2] = uv[g_rot - 1];
@@ -257,10 +271,10 @@ static void Present(const uint32_t *pic) {
         GX_End();
     } else {
     GX_Begin(GX_QUADS, GX_VTXFMT0, 4);
-    GX_Position3f32(0, y0, 0);  GX_TexCoord2f32(0, 0);
-    GX_Position3f32(w, y0, 0);  GX_TexCoord2f32(1, 0);
-    GX_Position3f32(w, h, 0);  GX_TexCoord2f32(1, 1);
-    GX_Position3f32(0, h, 0);  GX_TexCoord2f32(0, 1);
+    GX_Position3f32(ox, y0, 0);  GX_TexCoord2f32(0, 0);
+    GX_Position3f32(w + ox, y0, 0);  GX_TexCoord2f32(1, 0);
+    GX_Position3f32(w + ox, h, 0);  GX_TexCoord2f32(1, 1);
+    GX_Position3f32(ox, h, 0);  GX_TexCoord2f32(0, 1);
     GX_End();
     }
     GX_DrawDone();
@@ -341,10 +355,49 @@ static uint16_t Decode(u32 pad, u32 wp) {
     if ((pad & PAD_TRIGGER_Z) || (wp & WPAD_CLASSIC_BUTTON_MINUS)) b |= Button::kCoin;
     return b;
 }
+// the Astro City pad is laid out like a six-button Genesis pad: D E F are its A B C, and A B C (the top row) are its X Y Z.
+// A six-button game (a fighter) takes A B C as the punches and D E F as the kicks, as Genesis fighters do; a game with
+// three buttons or fewer takes D E F as its buttons 1 2 3, as on a Genesis, and A B C repeat them for the other hand
+constexpr int ButtonCount(const char *s) {
+    int n = 1;
+    for (; *s; s++) if (*s == '|') n++;
+    return n;
+}
+#ifdef GAME_BUTTONS
+static const bool kSixButtons = ButtonCount(GAME_BUTTONS) > 3 || GAME_GENRE[0] == 'F'; // (or a fighter)
+#else
+static const bool kSixButtons = GAME_GENRE[0] == 'F'; // "Fighting"
+#endif
+static uint16_t DecodeAstro(unsigned a) {
+    using cps2recomp::Button;
+    uint16_t b = 0;
+    if (a & astropad::kUp) b |= Button::kUp;
+    if (a & astropad::kDown) b |= Button::kDown;
+    if (a & astropad::kLeft) b |= Button::kLeft;
+    if (a & astropad::kRight) b |= Button::kRight;
+    if (kSixButtons) {
+        if (a & astropad::kB4) b |= Button::kPunch1; // A B C, the top row (X Y Z)
+        if (a & astropad::kB5) b |= Button::kPunch2;
+        if (a & astropad::kB6) b |= Button::kPunch3;
+        if (a & astropad::kB1) b |= Button::kKick1; // D E F, the bottom row (A B C)
+        if (a & astropad::kB2) b |= Button::kKick2;
+        if (a & astropad::kB3) b |= Button::kKick3;
+    } else {
+        if (a & (astropad::kB1 | astropad::kB4)) b |= Button::kPunch1; // D or A
+        if (a & (astropad::kB2 | astropad::kB5)) b |= Button::kPunch2; // E or B
+        if (a & (astropad::kB3 | astropad::kB6)) b |= Button::kPunch3; // F or C
+    }
+    if (a & astropad::kStart) b |= Button::kStart;
+    if (a & astropad::kCoin) b |= Button::kCoin;
+    return b;
+}
 static void ReadInputs(cps2recomp::Machine &m) {
+    if (astropad::Poll()) Log("astro pad: %s", astropad::g_status);
+    if (astropad::Bits() & astropad::kHome) g_quit = true;
     const u32 padsOn = PAD_ScanPads();
     WPAD_ScanPads();
     int n = 0;
+    if (astropad::g_found) m.players[n++] = DecodeAstro(astropad::Bits()); // (plugged in, so it is player 1 unless Controller Order says otherwise)
     for (int c = 0; c < 4; c++) {
         u32 type;
         if (WPAD_Probe(c, &type) != WPAD_ERR_NONE) continue;
@@ -367,6 +420,7 @@ static void ReadInputs(cps2recomp::Machine &m) {
                 u32 type;
                 if (WPAD_Probe(g_asgIdx[s], &type) == WPAD_ERR_NONE && type == WPAD_EXP_CLASSIC) v = Decode(0, WPAD_ButtonsHeld(g_asgIdx[s]));
             }
+            if (g_asgKind[s] == 3) v = DecodeAstro(astropad::Bits());
             m.players[s] = v;
         }
     }
@@ -481,6 +535,8 @@ int main() {
     LoadEeprom(*machine);
     ReadCheats();
     ReadAssign();
+    astropad::Start();
+    Log("astro pad: %s", astropad::g_status);
     if (FILE *tf = fopen(HOME "/testmenu.flag", "r")) { // the launcher's "arcade menu": the board's test switch on for this run
         fclose(tf);
         remove(HOME "/testmenu.flag");
@@ -563,6 +619,7 @@ int main() {
     g_hold = false;
     Log("stopped after %u frames", n);
     { // back to the launcher; the Homebrew Channel only if it is not there
+        astropad::Stop(); // (the pad is let go, or the launcher cannot open it again)
         const char *err = BootDol("sd:/apps/cps2/boot.dol", [](u32 sz) -> void * { return ::operator new(sz, std::nothrow); });
         Log("could not return to the launcher: %s", err);
     }

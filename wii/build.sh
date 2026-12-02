@@ -13,11 +13,21 @@ if [ -z "$GAME" ]; then
   cp build-launcher/boot.dol "$OUT/boot.dol"
   cp launcher/icon.png "$OUT/icon.png"
   cat > "$OUT/meta.xml" <<X
-<app version="1"><name>Astro Arcade</name><coder>Rob</coder><version>$(git rev-parse --short HEAD 2>/dev/null)</version><release_date>$(date +%Y%m%d)000000</release_date><short_description>Multi-system decomp frontend</short_description><long_description>A multi-board arcade front end for the Wii. Each game is statically recompiled to run natively on the Wii's PowerPC, from your own ROM sets, in true 240p (or 480i / 480p) with no frame skipping.
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<app version="1">
+  <name>Astro Arcade</name>
+  <coder>Rob</coder>
+  <version>1.0</version>
+  <release_date>$(date +%Y%m%d)</release_date>
+  <short_description>Multi-system decomp frontend</short_description>
+  <long_description>A multi-board arcade front end for the Wii. Each game is statically recompiled to run natively on the PowerPC, from your own ROM sets, in true 240p (or 480i/480p) with no frame skipping.
 
-Per-game settings, presets and cheats, screen rotation, controller order for up to four players, and key art for every title. Today: Capcom CPS-1 and CPS-2. More boards to come.
+Per-game settings, presets and cheats, screen rotation, controller order for up to four players. Today: Capcom CPS-1 and CPS-2. More boards to come.
 
-Games: /cps2/games/ID.dol   ROMs: /cps2/rom/SET   Art: /cps2/art/ID/ (logo.png, shot1.png ...)   Log: /cps2/cps2.log</long_description></app>
+Games: /cps2/games/ID.dol
+ROMs: /cps2/rom/SET
+Log: /cps2/cps2.log</long_description>
+</app>
 X
   echo "built launcher: $OUT/boot.dol"
   mkdir -p "$STAGE/cps2"; [ -f launcher/theme.pcm ] && cp launcher/theme.pcm "$STAGE/cps2/theme.pcm"

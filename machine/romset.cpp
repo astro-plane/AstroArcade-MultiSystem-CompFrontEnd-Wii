@@ -667,9 +667,38 @@ bool LoadRomSet(const std::string &path, const RomList &list, RomSet &set, std::
     set.soundOpcodes.clear();
     if (list.board.cps1 && list.board.qsound) {
         KabukiKey kabuki;
-        if (set.soundProgram.size() < 0x8000 || !FindKabukiKey(set.soundProgram.data(), set.soundProgram.size(), kabuki)) {
+        if (set.soundProgram.size() < 0x8000) {
             error = "the sound program's cipher could not be worked out (is it the right ROM set?)";
             return false;
+        }
+        // Working the key out takes a second on a computer and about a minute on a Wii, so it is kept beside the ROM
+        // set (<set>.kabuki) the first time and read back after that. A hash of the program's first bytes says that
+        // the kept key is for this very program.
+        uint32_t sum = 2166136261u;
+        for (size_t i = 0; i < 0x400; i++) sum = (sum ^ set.soundProgram[i]) * 16777619u;
+        const std::string cachePath = path + ".kabuki";
+        bool have = false;
+#if defined(GEKKO)
+        if (FILE *kf = fopen(cachePath.c_str(), "r")) {
+            unsigned h = 0, s1 = 0, s2 = 0, ad = 0, xk = 0;
+            if (fscanf(kf, "%x %x %x %x %x", &h, &s1, &s2, &ad, &xk) == 5 && h == sum) {
+                kabuki.swap1 = s1; kabuki.swap2 = s2; kabuki.address = (uint16_t)ad; kabuki.xorKey = (uint8_t)xk;
+                have = true;
+            }
+            fclose(kf);
+        }
+#endif
+        if (!have) {
+            if (!FindKabukiKey(set.soundProgram.data(), set.soundProgram.size(), kabuki)) {
+                error = "the sound program's cipher could not be worked out (is it the right ROM set?)";
+                return false;
+            }
+#if defined(GEKKO)
+            if (FILE *kf = fopen(cachePath.c_str(), "w")) {
+                fprintf(kf, "%x %x %x %x %x\n", sum, (unsigned)kabuki.swap1, (unsigned)kabuki.swap2, (unsigned)kabuki.address, (unsigned)kabuki.xorKey);
+                fclose(kf);
+            }
+#endif
         }
         set.soundOpcodes.resize(0x8000);
         std::vector<uint8_t> plain(0x8000);

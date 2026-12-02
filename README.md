@@ -6,6 +6,7 @@ Today it runs Capcom CP System I and II games; more arcade ports are planned.
 
 This is a personal project, built on [tmcleroy/cps2recomp](https://github.com/tmcleroy/cps2recomp) (GPL-3.0). The
 original project's readme is kept as [README.upstream.md](README.upstream.md).
+It also grew out of my own Marvel vs. Capcom 2 Wii port, [astro-plane/MVC2-Naomi-WiiPort-Project](https://github.com/astro-plane/MVC2-Naomi-WiiPort-Project), which much of this work is partly based on.
 
 **No ROMs or game data are included, and none ever should be.** You supply your own legally obtained ROM sets.
 
@@ -124,6 +125,21 @@ sd:/cps2/games/<id>.dol   the recompiled games
 sd:/cps2/rom/<set>/       your ROM sets
 sd:/cps2/                 settings the front end writes: cps2.cfg, launcher.cfg, <set>.dip, .rot, .eep, .cheats, players.cfg
 ```
+
+## Compatible controllers
+
+| Controller | How it connects | Status |
+|---|---|---|
+| Wii Remote (sideways), Classic Controller | Wii Bluetooth | Works |
+| GameCube controller | GameCube port | Works |
+| Astro City Mini pad (USB 0CA3:0027) | USB | Works, in the front end and in games |
+| 8BitDo M30 (wired, USB-C) | USB, Switch mode (057E:2009) | Works in the front end |
+| 8BitDo Pro 2 | USB, D or Switch mode | Detected, but sends no data on the Wii (not working) |
+| Xbox 360-style pads (045E:028E), Switch Pro Controllers (057E:2009) | USB | Supported in code, untested |
+| HORI Pokken pad (0F0D:0092) | USB | Supported in code, not working on the Wii in testing |
+
+USB pads on the Wii work by cable. Plug the pad in before starting, and only one USB pad is used at a time. The
+Astro City pad, and a USB pad when one is found, take player 1 unless Controller Order says otherwise.
 
 ## Controls
 
