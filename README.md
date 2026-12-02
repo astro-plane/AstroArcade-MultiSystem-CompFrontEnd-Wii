@@ -156,7 +156,7 @@ I'm still working out how my frontend manages the controller hierarchy, so be su
 | Switch tabs | L / R | ZL / ZR | Plus |
 | Favourite | Y | Y | |
 | Settings | Z | Minus | Minus |
-| Home | Return to front end |
+| Return to frontend | | Home | Home|
 
 The settings menu has video, scaling and renderer options, per-game settings, rotation, the arcade menu, Controller
 Order, and the music and UI sound switches.
