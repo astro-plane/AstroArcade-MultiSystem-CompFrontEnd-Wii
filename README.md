@@ -1,6 +1,8 @@
 # Astro Arcade
 
-**A multi-system decomp front end for the Nintendo Wii.** 60fps, no framedrops, no emulation. Games are statically recompiled using available decomps and recmops to native
+**A multi-system decomp front end for the Nintendo Wii.** 60fps, no framedrops, no emulation. 
+The goal of this project is to bring an accurate arcade experience at home since Wii's are cheap and plentiful.
+Games are statically recompiled using available decomps and recmops to native
 PowerPC code, and Astro Arcade is the frontend that helps you list, configure and launch your recompiled games.
 As of today it runs Capcom CP System I and II games; more arcade ports are planned. 
 
@@ -19,7 +21,8 @@ It also grew out of my own Marvel vs. Capcom 2 Wii port, [astro-plane/MVC2-Naomi
 - Per-game settings in the front end: DIP presets, named options, and cheats (from the RetroArch FBNeo cheat files)
 - Per-game screen rotation (normal, rotate right, rotate left) for vertical games
 - Arcade menu (NVRAM / service menu) for any game, booted from the front end
-- Manage controller order for up to four players to help you manage who's P1,P2,P3,P4 instead of fighting over who's player one!!!! (GameCube pads, Classic Controllers, Wiimotes, Astro City Mini pad)
+- Manage controller order for up to four players to help you manage who's P1,P2,P3,P4 instead of fighting over who's player one!!!!
+- Compatible with a variety of game pads (GameCube, Classic Controllers, 8bitdo M30 USB, Wiimotes, Astro City Mini pad, and more to come) 
 - Menu music and UI sounds, each switchable in Settings (the audio files are not in this repository, see below)
 - Homebrew Channel app with icon and description (AMAZING)
 
@@ -136,12 +139,12 @@ sd:/cps2/                 settings the front end writes: cps2.cfg, launcher.cfg,
 | GameCube controller | GameCube port | Works |
 | Astro City Mini pad (USB 0CA3:0027) | USB | Works, in the front end and in games |
 | 8BitDo M30 (wired, USB-C) | USB, Switch mode (057E:2009) | Works in the front end |
-| 8BitDo Pro 2 | USB, D or Switch mode | Detected, but sends no data on the Wii (not working) |
+| 8BitDo Pro 2 | USB, D or Switch mode | Detected, but sends no data on the Wii (not working) might work with a powered USB dongle |
 | Xbox 360-style pads (045E:028E), Switch Pro Controllers (057E:2009) | USB | Supported in code, untested |
-| HORI Pokken pad (0F0D:0092) | USB | Supported in code, not working on the Wii in testing |
+| HORI Pokken pad (0F0D:0092) | USB | Supported in code, not working on the Wii in testing the wii doesn't like it when you plug this on in |
 
-USB pads on the Wii work by cable. Plug the pad in before starting, and only one USB pad is used at a time. The
-Astro City pad, and a USB pad when one is found, take player 1 unless Controller Order says otherwise.
+**USB pads on the Wii. Plug the pad in before booting into Astro Arcade, and only one USB pad can be used at a time. 
+I'm still working out how to manage the controller hierarchy, so be sure to configure the order in the front end before starting a game if you use a USB Pad and if you're playing with a friend who's P1 on the Wiimote.
 
 ## Controls
 
