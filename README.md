@@ -180,8 +180,8 @@ sounds if that file exists. Neither is in this repository. Without them the fron
 - CPS-2 games keep their settings in the board's EEPROM, so their options are changed in the arcade menu rather than
   with DIP presets.
 - Online play from the upstream project is not part of the Wii build.
-- percontroller button config will be added later
-- if you have an arcade stick create an issue with the type of stick you have and the logs in the 'sd:/cps2/' folder
+- per controller and per game button config will be added later
+- if you have an arcade stick create an issue with the type of stick you have and the logs in the `sd:/cps2/` folder
 
 ## License and credits
 
