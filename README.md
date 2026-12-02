@@ -183,7 +183,7 @@ sounds if that file exists. Neither is in this repository. Without them the fron
 - Online play from the upstream project is not part of the Wii build.
 - per controller and per game button config will be added later
 - if you have an arcade stick create an issue with the type of stick you have and the logs in the `sd:/cps2/` folder
-- I'm going to look into a Xbox 360 build once I feel this project is feature complete
+- I'm going to look into an Xbox 360 build once I feel this project is feature complete
 
 ## License and credits
 
