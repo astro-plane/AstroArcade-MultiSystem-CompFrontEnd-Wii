@@ -1,0 +1,40 @@
+# Years, blurbs and signature moves for the launcher's info screen (games without an entry get a plain line)
+YEARS = {"avsp": 1994, "cybots": 1995, "dimahoo": 2000, "dino": 1993, "dstlk": 1994, "gigawing": 1999, "hsf2": 2004, "msh": 1995,
+         "mshvsf": 1997, "mvsc": 1998, "nwarr": 1995, "pocket_fighter": 1997, "progear": 2001, "punisher": 1993, "puzzle_fighter": 1996,
+         "sf2": 1991, "sf2ce": 1992, "sf2hf": 1992, "sf2hf_csl": 1992, "sf2hf_cslr": 1992, "sfa": 1995, "sfa2": 1996, "sfa3": 1998,
+         "sfz2al": 1996, "ssf2": 1993, "ssf2t": 1994, "vampire_savior": 1997, "vhunt2": 1997, "vsav2": 1997, "vsav_definitive": 1997,
+         "xmcota": 1994, "xmvsf": 1996}
+BLURBS = {
+ "ffight": {"desc": "Mayor Haggar, Cody and Guy battle the Mad Gear Gang across Metro City to rescue Jessica.",
+   "moves": [("Double Lariat / Hurricane Kick", "Attack + Jump"), ("Piledriver (Haggar)", "Grab, Jump, Attack"), ("Knee Bash (Cody)", "Grab, Up/Down + Attack"), ("Wall Jump Kick (Guy)", "Jump at wall, Attack")]},
+ "ghouls": {"desc": "Sir Arthur returns to rescue Princess Prin-Prin's soul from Lucifer, with magic armour and weapon spells.",
+   "moves": [("Up / Down Throw", "Up or Down (air) + Attack"), ("Armour Magic Charge", "Hold Attack, release"), ("Rapid Fire", "Tap Attack")]},
+ "punisher": {"desc": "Frank Castle and Nick Fury take on the Kingpin with firearms, grenades and street weapons.",
+   "moves": [("Quick Draw Shot", "Automatic when enemies draw"), ("Grenade Toss", "Jump + Attack, standing"), ("Izuna Drop", "Grab, Jump, Attack")]},
+ "dino": {"desc": "Jack Tenrec and Hannah Dundee protect the dinosaurs from the Black Marketeers, with driving stages.",
+   "moves": [("Spiral Uppercut", "Down, Up + Attack"), ("Dash Tackle", "Forward, Forward + Attack"), ("Desperation Spin", "Attack + Jump")]},
+ "mvsc": {"desc": "2-on-2 crossover tag-team action with Variable Cross team-ups, assists and screen-filling Hyper Combos.",
+   "moves": [("Hyper Combo", "Down, Fwd + 2 Punches or Kicks"), ("Variable Cross", "Down, Back + HP + HK"), ("Tag Switch", "HP + HK"), ("Partner Assist", "MP + MK")]},
+ "sfa3": {"desc": "Pick A-ISM, V-ISM or X-ISM across a 28-fighter roster with Guard Crush gauges and Dramatic Battles.",
+   "moves": [("Shinku Hadoken", "Down, Fwd x2 + Punch"), ("Custom Combo (V-ISM)", "Same Punch + Kick"), ("Alpha Counter", "Block, Fwd + Punch + Kick"), ("Air Recovery", "2 Punches in the air")]},
+ "dstlk": {"desc": "Gothic monster combat with chain combos, air blocking and EX specials featuring Morrigan, Demitri and Felicia.",
+   "moves": [("Soul Fist", "Down, Fwd + Punch"), ("Chain Combo", "Light, Medium, Heavy"), ("EX Special", "Special + two buttons")]},
+ "avsp": {"desc": "Predator Warrior, Predator Hunter, Major Schaefer and Linn Kurosawa fight to end a Xenomorph infestation.",
+   "moves": [("Ranged Attack", "Shoot button"), ("Rising Slash", "Down, Up + Attack"), ("Smart-Bomb Pulse", "Attack + Jump")]},
+ "progear": {"desc": "A CAVE steampunk shooter where enemy bullets turn into showers of jewels.",
+   "moves": [("Rapid Shot", "Tap Fire"), ("Focus Laser", "Hold Fire"), ("Jewel Cancel Bomb", "Bomb button")]},
+ "sf2": {"desc": "The 1991 original that started the fighting-game boom: eight World Warriors and four bosses.",
+   "moves": [("Hadoken", "Down, Fwd + Punch"), ("Shoryuken", "Fwd, Down, Fwd + Punch"), ("Sonic Boom", "Charge Back, Fwd + Punch"), ("Spinning Bird Kick", "Charge Down, Up + Kick")]},
+ "puzzle_fighter": {"desc": "Falling-gem puzzle battles starring chibi Capcom fighters: build gem blocks, then smash them with crash gems.",
+   "moves": [("Rotate Gems", "Punch buttons"), ("Fast Drop", "Down"), ("Crash Gem", "Match its colour")]},
+}
+
+for _n, _b in (("mshvsfu", "mshvsf"), ("sfz2alj", "sfz2al"), ("sfz3j", "sfa3"), ("ssf2te", "ssf2t")):
+    YEARS[_n] = YEARS[_b]
+    if _b in BLURBS: BLURBS[_n] = BLURBS[_b]
+
+YEARS["mvscu"] = YEARS["mvsc"]
+if "mvsc" in BLURBS: BLURBS["mvscu"] = BLURBS["mvsc"]
+
+YEARS["mvsca"] = YEARS["mvsc"]
+if "mvsc" in BLURBS: BLURBS["mvsca"] = BLURBS["mvsc"]

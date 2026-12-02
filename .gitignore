@@ -1,0 +1,28 @@
+__pycache__/
+.DS_Store
+build/
+/work
+# never commit game data or anything derived from it
+rom/
+*.zip
+*.key
+*.state
+state*.bin
+frame_data.csv
+
+# Astro Arcade: build output, backups, and personal audio kept out of the repository
+wii/build*/
+wii/launcher/build*/
+wii/launcher/sfx.h
+wii/launcher/theme.pcm
+*.pcm
+*.wav
+*.webm
+*.bak
+*.bak[0-9]
+*.pre_*
+wii/Makefile.bak*
+wii/main_wii.cpp.bak*
+_removed/
+*.7z
+*.dol
