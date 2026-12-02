@@ -22,7 +22,7 @@ It also grew out of my own Marvel vs. Capcom 2 Wii port, [astro-plane/MVC2-Naomi
 - Per-game screen rotation (normal, rotate right, rotate left) for vertical games
 - Arcade menu (NVRAM / service menu) for any game, booted from the front end
 - Manage controller order for up to four players to help you manage who's P1,P2,P3,P4 instead of fighting over who's player one!!!!
-- Compatible with a variety of game pads (GameCube, Classic Controllers, 8bitdo M30 USB, Wiimotes, Astro City Mini pad, and more to come) 
+- Compatible with a variety of game pads (GameCube, Classic Controllers, 8bitdo M30 USB, Wiimotes, Astro City Mini pad, and more to come 
 - Menu music and UI sounds, each switchable in Settings (the audio files are not in this repository, see below)
 - Homebrew Channel app with icon and description (AMAZING)
 
