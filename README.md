@@ -17,7 +17,7 @@ It also grew out of my own Marvel vs. Capcom 2 Wii port, [astro-plane/MVC2-Naomi
 ## Features
 
 - Native recompiled games, no emulation loop, zero frame skipping
-- Video: 240p (CRT), 480i or 480p; smooth or sharp pixels; GPU (GX) or CPU renderer
+- Video: 240p (CRT), 480i or 480p; smooth or sharp pixels; GPU (GX)
 - Per-game settings in the front end: DIP presets, named options, and cheats (from the RetroArch FBNeo cheat files)
 - Per-game screen rotation (normal, rotate right, rotate left) for vertical games
 - Arcade menu (NVRAM / service menu) for any game, booted from the front end
