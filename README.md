@@ -145,7 +145,7 @@ sd:/cps2/                 settings the front end writes: cps2.cfg, launcher.cfg,
 | HORI Pokken pad (0F0D:0092) | USB | Supported in code, not working on the Wii. In testing the Wii didn't like it when this pad was plugged in don't bother, though it might work over a power USB hub |
 
 Notes for USB pads on the Wii. Plug the pad in before booting into Astro Arcade from the Homebrew Channel, only one USB pad can be used at a time. 
-I'm still working out how my frontend manages the controller hierarchy, so be sure to configure the order in the front end before starting a game as P1 on the USB Pad with afriend who's also P1 on the Wiimote.
+I'm still working out how my frontend manages the controller hierarchy. If you're using a USB pad and want to be P1 be sure to configure the order in the frontend controller settings before starting a game with a friend who's also P1 on the Wiimote.
 
 ## Controls
 
