@@ -1,8 +1,8 @@
 # Astro Arcade
 
-**A multi-system decomp front end for the Nintendo Wii.** Arcade games are statically recompiled to native
-PowerPC code, and Astro Arcade is the front end that lists, configures and launches them.
-Today it runs Capcom CP System I and II games; more boards are planned.
+**A multi-system decomp front end for the Nintendo Wii.** 60fps, no framedrops, no emulation. Games are statically recompiled using available decomps and recmops to native
+PowerPC code, and Astro Arcade is the frontend that lists, configures and launches them.
+Today it runs Capcom CP System I and II games; more arcade ports are planned. 
 
 This is a personal project, built on [tmcleroy/cps2recomp](https://github.com/tmcleroy/cps2recomp) (GPL-3.0). The
 original project's readme is kept as [README.upstream.md](README.upstream.md).
