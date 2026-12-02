@@ -25,7 +25,7 @@ It also grew out of my own Marvel vs. Capcom 2 Wii port, [astro-plane/MVC2-Naomi
 - Compatible with a variety of game pads (GameCube, Classic Controllers, 8bitdo M30 USB, Wiimotes, Astro City Mini pad, and more to come 
 - Menu music and UI sounds, each switchable in Settings (the audio files are not in this repository, see below)
 - Homebrew Channel app with icon and description (AMAZING)
-- ability to add custom game art 
+- Ability to add custom game art on the frontend
 
 ## Compatible games
 
