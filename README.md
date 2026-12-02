@@ -10,6 +10,8 @@ It also grew out of my own Marvel vs. Capcom 2 Wii port, [astro-plane/MVC2-Naomi
 
 **No ROMs or game data are included, and none ever should be.** You supply your own legally obtained ROM sets.
 
+**100% vibecoded on my end
+
 ## Features
 
 - Native recompiled games, no emulation loop, zero frame skipping
@@ -17,9 +19,9 @@ It also grew out of my own Marvel vs. Capcom 2 Wii port, [astro-plane/MVC2-Naomi
 - Per-game settings in the front end: DIP presets, named options, and cheats (from the RetroArch FBNeo cheat files)
 - Per-game screen rotation (normal, rotate right, rotate left) for vertical games
 - Arcade menu (NVRAM / service menu) for any game, booted from the front end
-- Controller Order screen for up to four players (GameCube pads, Classic Controllers, Wiimotes, Astro City Mini pad)
+- Manage controller order for up to four players to help you manage who's P1,P2,P3,P4 instead of fighting over who's player one!!!! (GameCube pads, Classic Controllers, Wiimotes, Astro City Mini pad)
 - Menu music and UI sounds, each switchable in Settings (the audio files are not in this repository, see below)
-- Homebrew Channel app with icon and description
+- Homebrew Channel app with icon and description (AMAZING)
 
 ## Compatible games
 
