@@ -272,6 +272,30 @@ static void FreeImg(Img &im) {
     im.w = im.h = 0;
 }
 static bool LoadImg(const char *base, Img &im) {
+    {   // a ready-made texture first (8 byte header: width, height as 32 bit big-endian; then RGB565 4x4 tiles): no decoding, so it shows at once
+        char tp[160];
+        snprintf(tp, sizeof tp, "%s.tex", base);
+        FILE *f = fopen(tp, "rb");
+        if (f) {
+            u32 hd[2];
+            if (fread(hd, 4, 2, f) == 2 && hd[0] >= 4 && hd[1] >= 4 && hd[0] <= 1024 && hd[1] <= 1024 && !(hd[0] & 3) && !(hd[1] & 3)) {
+                const size_t n = (size_t)hd[0] * hd[1] * 2;
+                im.buf = memalign(32, n);
+                if (im.buf && fread(im.buf, 1, n, f) == n) {
+                    fclose(f);
+                    im.w = (int)hd[0];
+                    im.h = (int)hd[1];
+                    DCFlushRange(im.buf, (u32)n);
+                    GX_InitTexObj(&im.tex, im.buf, im.w, im.h, GX_TF_RGB565, GX_CLAMP, GX_CLAMP, GX_FALSE);
+                    GX_InitTexObjFilterMode(&im.tex, GX_LINEAR, GX_LINEAR);
+                    return true;
+                }
+                free(im.buf);
+                im.buf = nullptr;
+            }
+            fclose(f);
+        }
+    }
     static const char *ext[] = {".png", ".jpg"};
     for (const char *e : ext) {
         char path[160];
@@ -324,7 +348,7 @@ static void ArtStep(int game) {
         g_shots = 0;
         g_artFor = game;
         g_artStep = 0;
-        g_artWait = 10; // (a pause before decoding: scrolling through the list stays smooth)
+        g_artWait = 4; // (a pause before decoding: scrolling through the list stays smooth)
         return;
     }
     if (g_artWait > 0) {
@@ -348,10 +372,10 @@ static void Image(Img &im, float x, float y, float w, float h, int alpha = 255) 
     GX_LoadTexObj(&im.tex, GX_TEXMAP0);
     const Col c = C(255, 255, 255, alpha);
     GX_Begin(GX_QUADS, GX_VTXFMT0, 4);
-    V(x, y, c, 0, 0);
-    V(x + w, y, c, 1, 0);
-    V(x + w, y + h, c, 1, 1);
-    V(x, y + h, c, 0, 1);
+    V(x, y, c, 0, 1);
+    V(x + w, y, c, 1, 1);
+    V(x + w, y + h, c, 1, 0);
+    V(x, y + h, c, 0, 0);
     GX_End();
 }
 // the image inside a box, whole and centred
@@ -366,6 +390,7 @@ enum {
     kUp = 1, kDown = 2, kLeft = 4, kRight = 8, kA = 16, kB = 32, kX = 64, kY = 128, kL = 256, kR = 512, kTest = 1024, kStartB = 2048, kQuit = 4096
 };
 static int g_device; // 0 GameCube pad, 1 Classic Controller, 2 Wii Remote, 3 Astro City pad: the last one used
+static bool Psx() { return g_device == 3 && astropad::g_kind == 5; } // (the USB pad in use is the PlayStation adapter: its buttons are named by the PlayStation symbols)
 // button names in the on-screen hints, for the controller in use: {a} accept, {b} back, {x} moves/details, {y} favourite / reset
 static const char *H(const char *t) {
     static char buf[4][160];
@@ -375,10 +400,10 @@ static const char *H(const char *t) {
     while (*t && k < 150) {
         if (t[0] == '{' && t[2] == '}') {
             const char *r = "?";
-            if (t[1] == 'a') r = g_device == 3 ? "E" : "A";
-            else if (t[1] == 'b') r = g_device == 3 ? "D" : "B";
-            else if (t[1] == 'x') r = g_device == 3 ? "A" : "X";
-            else if (t[1] == 'y') r = g_device == 3 ? "B" : "Y";
+            if (t[1] == 'a') r = Psx() ? "CIRCLE" : g_device == 3 ? "E" : "A";
+            else if (t[1] == 'b') r = Psx() ? "CROSS" : g_device == 3 ? "D" : "B";
+            else if (t[1] == 'x') r = Psx() ? "SQUARE" : g_device == 3 ? "A" : "X";
+            else if (t[1] == 'y') r = Psx() ? "TRIANGLE" : g_device == 3 ? "B" : "Y";
             while (*r && k < 150) o[k++] = *r++;
             t += 3;
         } else {
@@ -766,8 +791,8 @@ static void DrawTabs() {
     static const char *names[4] = {"ALL", "CPS1", "CPS2", "FAV"};
     // the list's ivory panel
     Panel(15, 78, 274, 324, kIvT, kIvM, kIvBd, 10);
-    WPill(23, 86, 20, 22, g_device == 3 ? "C" : "L", 0xffffffff, kDk, 11);
-    WPill(261, 86, 20, 22, g_device == 3 ? "F" : "R", 0xffffffff, kDk, 11);
+    WPill(23, 86, 20, 22, Psx() ? "L1" : g_device == 3 ? "C" : "L", 0xffffffff, kDk, 11);
+    WPill(261, 86, 20, 22, Psx() ? "R1" : g_device == 3 ? "F" : "R", 0xffffffff, kDk, 11);
     float x = 46;
     for (int i = 0; i < 4; i++) {
         const bool on = i == g_tab;
@@ -908,6 +933,12 @@ static void DrawFooter() {
         PromptPill(x, y, "1", "MOVES", kRose, 0xffffffff);
         PromptPill(x, y, "+", "TAB", 0xffffffff, kDk);
         PromptPill(x, y, "-", "OPTIONS", 0xffffffff, kDk);
+    } else if (Psx()) {
+        PromptPill(x, y, "CIRCLE", "START", kGreen, 0x041c11ff);
+        PromptPill(x, y, "SQUARE", "MOVES", kRose, 0xffffffff);
+        PromptPill(x, y, "TRIANGLE", "FAV", 0xffffffff, kDk);
+        PromptPill(x, y, "L1/R1", "TAB", 0xffffffff, kDk);
+        PromptPill(x, y, "SELECT", "OPTIONS", 0xffffffff, kDk);
     } else if (g_device == 3) {
         PromptPill(x, y, "E", "START", kGreen, 0x041c11ff);
         PromptPill(x, y, "A", "MOVES", kRose, 0xffffffff);
@@ -972,7 +1003,7 @@ static char g_usbInfo[120] = "USB: NOT SCANNED";
 static usb_device_entry g_usbList[8] ATTRIBUTE_ALIGN(32);
 static int g_usbCnt;
 static void ScanUsb() {
-    if (astropad::g_started) { snprintf(g_usbInfo, sizeof g_usbInfo, "USB: ASTRO CITY PAD: %s", astropad::g_status); return; }
+    if (astropad::g_started) { snprintf(g_usbInfo, sizeof g_usbInfo, "USB: %s: %s", astropad::g_kind == 5 ? "PS1/PS2 ADAPTER" : astropad::g_kind ? "USB PAD" : "ASTRO CITY PAD", astropad::g_status); return; }
     static bool done;
     if (done) return; // once per run: scanning again (and closing USB) crashed the launcher
     done = true;
@@ -1068,7 +1099,7 @@ static void DrawAssign() {
         char t[40];
         if (g_slot[i].kind == 1) { snprintf(t, sizeof t, "GAMECUBE PAD %d", g_slot[i].idx + 1); v = t; }
         else if (g_slot[i].kind == 2) { snprintf(t, sizeof t, "CLASSIC CONTROLLER %d", g_slot[i].idx + 1); v = t; }
-        else if (g_slot[i].kind == 3) { snprintf(t, sizeof t, "ASTRO CITY PAD"); v = t; }
+        else if (g_slot[i].kind == 3) { snprintf(t, sizeof t, astropad::g_kind == 5 ? "PS1/PS2 PAD" : astropad::g_kind ? "USB PAD" : "ASTRO CITY PAD"); v = t; }
         else v = on ? "PRESS L+R..." : "EMPTY";
         TextR(520, y + 14, 13, g_slot[i].kind ? (on ? kMint : 0x00663bff) : (on ? kAmber : 0x6b7385ff), v);
     }
@@ -1094,8 +1125,9 @@ static void DrawPadTest() {
     Text(106, 160, 16, kDk, b);
     const unsigned v = astropad::Bits();
     snprintf(b, sizeof b, "%s%s%s%s  %s%s%s%s%s%s  %s%s", v & astropad::kUp ? "UP " : "", v & astropad::kDown ? "DOWN " : "", v & astropad::kLeft ? "LEFT " : "", v & astropad::kRight ? "RIGHT " : "",
-             v & astropad::kB4 ? "A " : "", v & astropad::kB5 ? "B " : "", v & astropad::kB6 ? "C " : "", v & astropad::kB1 ? "D " : "", v & astropad::kB2 ? "E " : "", v & astropad::kB3 ? "F " : "",
-             v & astropad::kStart ? "START " : "", v & astropad::kCoin ? "CREDIT" : "");
+             astropad::g_kind == 5 ? (v & astropad::kB4 ? "SQ " : "") : v & astropad::kB4 ? "A " : "", astropad::g_kind == 5 ? (v & astropad::kB5 ? "TRI " : "") : v & astropad::kB5 ? "B " : "", astropad::g_kind == 5 ? (v & astropad::kB6 ? "L1 " : "") : v & astropad::kB6 ? "C " : "",
+             astropad::g_kind == 5 ? (v & astropad::kB1 ? "X " : "") : v & astropad::kB1 ? "D " : "", astropad::g_kind == 5 ? (v & astropad::kB2 ? "O " : "") : v & astropad::kB2 ? "E " : "", astropad::g_kind == 5 ? (v & astropad::kB3 ? "R1 " : "") : v & astropad::kB3 ? "F " : "",
+             v & astropad::kStart ? "START " : "", v & astropad::kCoin ? (astropad::g_kind == 5 ? "SELECT" : "CREDIT") : "");
     Text(106, 200, 16, 0x00663bff, b);
     Text(106, 386, 10, 0x555e70ff, H("{b}: BACK"));
 }
@@ -1352,11 +1384,15 @@ static void Stage(u32 color) {
     VIDEO_WaitVSync();
 }
 int main() {
+    const int iosWas = IOS_GetVersion(); // (IOS 58 has the USB 2.0 driver: if the channel started this on another IOS, it is reloaded, before the SD card is opened)
+    int iosRet = 0;
+    if (iosWas != 58) iosRet = IOS_ReloadIOS(58);
     Stage(COLOR_RED);
     fatInitDefault();
     Stage(COLOR_YELLOW);
     mkdir("sd:/cps2", 0777);
     Log("---- launcher start");
+    { char ib[96]; snprintf(ib, sizeof ib, "ios: started on %d, reload 58 -> %d, now %d", iosWas, iosRet, (int)IOS_GetVersion()); Log(ib); }
     CONF_Init();
     PAD_Init();
     WPAD_Init();
@@ -1386,6 +1422,7 @@ int main() {
     bool quit = false;
     while (!quit) {
         { static bool once; if (astropad::g_found && !once) { once = true; char eb[160]; snprintf(eb, sizeof eb, "pad endpoints: %s -> using %02X/%d", astropad::g_epInfo, astropad::g_ep, astropad::g_epSize); Log(eb); } }
+        { static int le; if (astropad::g_found && astropad::g_err != le) { le = astropad::g_err; char eb[96]; snprintf(eb, sizeof eb, "pad read error: %d (ok reads %d)", le, (int)astropad::g_okReads); Log(eb); } }
         {   // (calibration) every change of the pad's report goes in the log as "raw: ..."
             static unsigned char last[16]; static int n;
             if (astropad::g_found && memcmp(last, astropad::g_raw, 16) && n < 600) {

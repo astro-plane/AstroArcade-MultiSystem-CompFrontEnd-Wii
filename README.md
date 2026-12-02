@@ -138,11 +138,16 @@ sd:/cps2/                 settings the front end writes: cps2.cfg, launcher.cfg,
 |---|---|---|
 | Wii Remote (sideways), Classic Controller | Wii Bluetooth | Works |
 | GameCube controller | GameCube port | Works |
-| Astro City Mini pad (USB 0CA3:0027) | USB | Works, in the front end and in game |
-| 8BitDo M30 (wired, USB-C) | USB, Switch mode (057E:2009) | Works in the front end and in game |
-| 8BitDo Pro 2 | USB, D or Switch mode | Detected, but sends no data on the Wii (not working) might work with female to male splitter or with a powered USB USB hub |
+| Astro City Mini pad (USB 0CA3:0027) | USB | Works, in the front end and in games |
+| 8BitDo M30 (wired, USB-C, Switch mode) | USB (057E:2009) | Works |
+| HORI pad (Switch 2 mode, 0F0D:0202) | USB | Works |
+| PlayStation 1/2 to USB adapter ("Twin USB Joystick", 0810:0001) | USB | Works, port 1 |
+| 8BitDo Pro 2, 8BitDo Ultimate C | USB | Found by the Wii, but sends no data (not working) |
+| Mayflash Magic-NS (20D6:A710) | USB | Not working |
+| Xbox One / Series pads (045E:0B12, 02EA, 02FF) | USB | Not working |
+| HORI Pokken pad (0F0D:0092) | USB | Not working |
 | Switch Pro Controllers (057E:2009) | USB | Supported in code, untested |
-| HORI Pokken pad (0F0D:0092) | USB | Supported in code, not working on the Wii. In testing the Wii didn't like it when this pad was plugged in don't bother, though it might work over a power USB hub |
+| HORI pad in PC mode (0F0D:01E0), Xbox 360-style pads (045E:028E) | USB | Supported in code, untested |
 
 Notes for USB pads on the Wii. Plug the pad in before booting into Astro Arcade from the Homebrew Channel, only one USB pad can be used at a time. 
 I'm still working out how my frontend manages the controller hierarchy. If you're using a USB pad and want to be P1 be sure to configure the order in the frontend controller settings before starting a game with a friend who's also P1 on the Wiimote.

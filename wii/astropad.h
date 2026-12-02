@@ -18,6 +18,8 @@ enum { kUp = 1, kDown = 2, kLeft = 4, kRight = 8, kB1 = 16, kB2 = 32, kB3 = 64, 
 static s32 g_fd = -1;
 static int g_pid;
 static int g_epOut = 0x01;
+static volatile int g_err; // the last read that failed
+static volatile int g_okReads;
 static int g_ep = 0x81, g_epSize = 64; // the interrupt IN endpoint (read from the device's descriptors)
 static char g_epInfo[96];
 static int g_kind; // 0 = Astro City Mini, 1 = 8BitDo Pro 2 (D-input switch position, USB 2DC8:3010)
@@ -125,7 +127,83 @@ static unsigned DecodePokken(const unsigned char *r) {
     if (bt & ((1u << 6) | (1u << 12))) b |= kHome;        // ZL (and the Home button) = Home
     return b;
 }
+// PlayStation 1/2 to USB adapter, "Twin USB Joystick" (USB 0810:0001): 8-byte reports, [0] is the port (1 or 2), [1]..[4] axes (Z Rz X Y, 80 in the middle),
+// [5] low nibble hat (0 up .. 7 up-left, 8 and up none), [5] high nibble and [6] 12 buttons (button n is bit n-1), [7] vendor.
+// Only port 1 is read. First guess at the buttons (calibrate with the log): 1 triangle, 2 circle, 3 cross, 4 square, 5 L2, 6 R2, 7 L1, 8 R1, 9 select, 10 start.
+static unsigned DecodePsx(const unsigned char *r) {
+    unsigned b = 0;
+    const unsigned h = r[5] & 0x0F;
+    if (h == 7 || h == 0 || h == 1) b |= kUp;
+    if (h >= 1 && h <= 3) b |= kRight;
+    if (h >= 3 && h <= 5) b |= kDown;
+    if (h >= 5 && h <= 7) b |= kLeft;
+    if (r[3] < 0x40) b |= kLeft;
+    if (r[3] > 0xC0) b |= kRight;
+    if (r[4] < 0x40) b |= kUp;
+    if (r[4] > 0xC0) b |= kDown;
+    const unsigned bt = (r[5] >> 4) | (r[6] << 4);
+    if (bt & (1u << 2)) b |= kB1;                      // cross: bottom row, 1st
+    if (bt & (1u << 1)) b |= kB2;                      // circle: bottom row, 2nd
+    if (bt & (1u << 7)) b |= kB3;                      // R1: bottom row, 3rd
+    if (bt & (1u << 3)) b |= kB4;                      // square: top row, 1st
+    if (bt & (1u << 0)) b |= kB5;                      // triangle: top row, 2nd
+    if (bt & (1u << 6)) b |= kB6;                      // L1: top row, 3rd
+    if (bt & (1u << 9)) b |= kStart;
+    if (bt & (1u << 8)) b |= kCoin;
+    return b;
+}
+// HORI pad in Switch mode (USB 0F0D:0202): 8-byte reports, no report ID: [0][1] 14 buttons (Y B A X L R ZL ZR minus plus L3 R3 home capture, bit 0..13),
+// [2] hat (low nibble, 8 and up = none), [3] [4] left stick X Y (80 in the middle), [5] [6] right stick.
+static unsigned DecodeHori(const unsigned char *r) {
+    unsigned b = 0;
+    const unsigned h = r[2] & 0x0F;
+    if (h == 7 || h == 0 || h == 1) b |= kUp;
+    if (h >= 1 && h <= 3) b |= kRight;
+    if (h >= 3 && h <= 5) b |= kDown;
+    if (h >= 5 && h <= 7) b |= kLeft;
+    if (r[3] < 0x40) b |= kLeft;
+    if (r[3] > 0xC0) b |= kRight;
+    if (r[4] < 0x40) b |= kUp;
+    if (r[4] > 0xC0) b |= kDown;
+    const unsigned bt = r[0] | (r[1] << 8);
+    if (bt & (1u << 1)) b |= kB1;                          // B: bottom row, 1st
+    if (bt & (1u << 2)) b |= kB2;                          // A: bottom row, 2nd
+    if (bt & ((1u << 5) | (1u << 7))) b |= kB3;            // R, ZR: bottom row, 3rd
+    if (bt & (1u << 3)) b |= kB4;                          // X: top row, 1st
+    if (bt & (1u << 0)) b |= kB5;                          // Y: top row, 2nd
+    if (bt & ((1u << 4) | (1u << 6))) b |= kB6;            // L, ZL: top row, 3rd
+    if (bt & (1u << 9)) b |= kStart;                       // plus
+    if (bt & (1u << 8)) b |= kCoin;                        // minus
+    if (bt & (1u << 12)) b |= kHome;
+    return b;
+}
+// Xbox One / Series pad (USB 045E:0B12, 02EA, 02FF), wired: it sends nothing until it gets the "power on" packet 05 20 00 01 00. Input packets:
+// [0] 20, [3] length, [4] menu 04 view 08 A 10 B 20 X 40 Y 80, [5] up 01 down 02 left 04 right 08 LB 10 RB 20, [6][7] LT, [8][9] RT, [10][11] left stick X, [12][13] left stick Y (signed 16).
+static unsigned DecodeXone(const unsigned char *r) {
+    unsigned b = 0;
+    if (r[5] & 1) b |= kUp;
+    if (r[5] & 2) b |= kDown;
+    if (r[5] & 4) b |= kLeft;
+    if (r[5] & 8) b |= kRight;
+    const int lx = (s16)(r[10] | (r[11] << 8)), ly = (s16)(r[12] | (r[13] << 8));
+    if (lx < -16000) b |= kLeft;
+    if (lx > 16000) b |= kRight;
+    if (ly > 16000) b |= kUp;
+    if (ly < -16000) b |= kDown;
+    if (r[4] & 0x10) b |= kB1;                       // A: bottom row, 1st
+    if (r[4] & 0x20) b |= kB2;                       // B: bottom row, 2nd
+    if ((r[5] & 0x20) || (r[8] | r[9])) b |= kB3;    // RB, RT: bottom row, 3rd
+    if (r[4] & 0x40) b |= kB4;                       // X: top row, 1st
+    if (r[4] & 0x80) b |= kB5;                       // Y: top row, 2nd
+    if ((r[5] & 0x10) || (r[6] | r[7])) b |= kB6;    // LB, LT: top row, 3rd
+    if (r[4] & 0x04) b |= kStart;                    // menu
+    if (r[4] & 0x08) b |= kCoin;                     // view
+    return b;
+}
 static unsigned Decode(const unsigned char *r) {
+    if (g_kind == 7) return DecodeXone(r);
+    if (g_kind == 6) return DecodeHori(r);
+    if (g_kind == 5) return DecodePsx(r);
     if (g_kind == 4) return DecodePokken(r);
     if (g_kind == 3) return DecodeSwitch(r);
     if (g_kind == 2) return DecodeXin(r);
@@ -148,8 +226,8 @@ static unsigned Decode(const unsigned char *r) {
 static void *Thread(void *) {
     unsigned char *buf = (unsigned char *)memalign(32, 64);
     if (g_kind == 3) { // the Pro Controller will not send anything until it is talked to
-        static const unsigned char hs[4][2] = {{0x80, 0x02}, {0x80, 0x03}, {0x80, 0x02}, {0x80, 0x04}};
-        for (int i = 0; i < 4 && g_run; i++) {
+        static const unsigned char hs[5][2] = {{0x80, 0x01}, {0x80, 0x02}, {0x80, 0x03}, {0x80, 0x02}, {0x80, 0x04}};
+        for (int i = 0; i < 5 && g_run; i++) {
             memset(buf, 0, 64);
             buf[0] = hs[i][0]; buf[1] = hs[i][1];
             USB_WriteIntrMsg(g_fd, (u8)g_epOut, 64, buf);
@@ -161,11 +239,20 @@ static void *Thread(void *) {
         buf[10] = 0x03; buf[11] = 0x30;
         USB_WriteIntrMsg(g_fd, (u8)g_epOut, 64, buf);
     }
+    if (g_kind == 7) { // (the Xbox One pad stays silent until it is told to start)
+        memset(buf, 0, 64);
+        for (int i = 0; i < 4; i++) {
+            buf[0] = 0x05; buf[1] = 0x20; buf[2] = (u8)i; buf[3] = 0x01; buf[4] = 0x00;
+            USB_WriteIntrMsg(g_fd, (u8)g_epOut, 5, buf);
+            usleep(100000);
+        }
+    }
     while (g_run && g_fd >= 0) {
         memset(buf, 0, 64);
         const s32 r = USB_ReadIntrMsg(g_fd, (u8)g_ep, (u16)g_epSize, buf);
+        if (r < 0) g_err = r; else g_okReads = g_okReads + 1;
         if (r > 0 && g_kind >= 1) memcpy(g_raw, buf, 16); // (so the log shows what the pad says, whatever it is)
-        if (r >= 7 && (g_kind == 0 || (g_kind == 1 && buf[0] == 3 && r >= 10) || (g_kind == 2 && r >= 14 && buf[0] == 0 && buf[1] == 0x14) || (g_kind == 3 && r >= 12 && buf[0] == 0x30) || (g_kind == 4 && r >= 8))) {
+        if (r >= 7 && (g_kind == 0 || (g_kind == 1 && buf[0] == 3 && r >= 10) || (g_kind == 2 && r >= 14 && buf[0] == 0 && buf[1] == 0x14) || (g_kind == 3 && r >= 12 && buf[0] == 0x30) || (g_kind == 4 && r >= 8) || (g_kind == 5 && r >= 7 && buf[0] == 1) || (g_kind == 6 && r >= 8) || (g_kind == 7 && r >= 14 && buf[0] == 0x20))) {
             memcpy(g_raw, buf, 16);
             g_bits = Decode(buf);
             g_reports = g_reports + 1;
@@ -189,15 +276,19 @@ static bool TryOnce() {
     for (int i = 0; i < cnt && i < 8; i++) {
         const bool astro = g_list[i].vid == 0x0CA3 && g_list[i].pid == 0x0027;
         const bool pro2 = g_list[i].vid == 0x2DC8; // the Pro 2 (3010), and any other 8BitDo (the M30 2.4G receiver) as a test
-        const bool xin = g_list[i].vid == 0x045E && g_list[i].pid == 0x028E; // (an Xbox 360 pad, or the M30 receiver in X mode)
+        const bool xin = (g_list[i].vid == 0x045E && g_list[i].pid == 0x028E) || (g_list[i].vid == 0x0F0D && g_list[i].pid == 0x01E0); // (+ the HORI pad in PC mode) // (an Xbox 360 pad, or the M30 receiver in X mode)
         const bool sw = g_list[i].vid == 0x057E && g_list[i].pid == 0x2009; // (a Switch Pro Controller, or the M30 in Switch mode)
         const bool pk = g_list[i].vid == 0x0F0D && g_list[i].pid == 0x0092; // (the HORI Pokken pad)
-        if (!astro && !pro2 && !xin && !sw && !pk) continue;
-        g_kind = pk ? 4 : sw ? 3 : xin ? 2 : pro2 ? 1 : 0;
+        const bool psx = g_list[i].vid == 0x0810 && g_list[i].pid == 0x0001; // (the PlayStation adapter)
+        const bool hori = (g_list[i].vid == 0x0F0D && g_list[i].pid == 0x0202) || (g_list[i].vid == 0x20D6 && g_list[i].pid == 0xA710); // (the HORI pad in Switch mode, and the Mayflash Magic-NS: the same 8-byte report)
+        const bool xone = g_list[i].vid == 0x045E && (g_list[i].pid == 0x0B12 || g_list[i].pid == 0x02EA || g_list[i].pid == 0x02FF); // (Xbox Series / One S / One)
+        if (!astro && !pro2 && !xin && !sw && !pk && !psx && !hori && !xone) continue;
+        g_kind = xone ? 7 : hori ? 6 : psx ? 5 : pk ? 4 : sw ? 3 : xin ? 2 : pro2 ? 1 : 0;
         g_pid = g_list[i].pid;
         const s32 ro = USB_OpenDevice(g_list[i].device_id, g_list[i].vid, g_list[i].pid, &g_fd);
         if (ro < 0) { g_fd = -1; snprintf(g_status, sizeof g_status, "open failed (%d)", (int)ro); return false; }
-        g_ep = 0x81; g_epSize = 64;
+        g_ep = 0x81; g_epSize = 64; g_epOut = 0x01;
+        if (g_kind == 7) { g_ep = 0x82; g_epSize = 64; g_epOut = 0x02; } // (the Series pad's endpoints, if its descriptors cannot be read)
         snprintf(g_epInfo, sizeof g_epInfo, "no descriptors");
         {
             usb_devdesc dd;
